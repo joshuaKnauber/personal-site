@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "personal-site",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "joshuaknauber.com", "custom_domain": true },
+    { "pattern": "www.joshuaknauber.com", "custom_domain": true }
+  ]
+}
