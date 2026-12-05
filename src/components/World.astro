@@ -3,7 +3,7 @@
 // sky and the planes, to the meadow at the bottom. It has a fixed height in
 // world units; page content goes inside it, placed at altitudes with <At>.
 // See src/scene/world.ts.
-import { CEILING, DEPTH, MIN_SCALE, TIMES, WORLD_W } from '../scene/shared';
+import { CEILING, DEPTH, MIN_SCALE, WORLD_W } from '../scene/shared';
 ---
 
 <div
@@ -15,85 +15,50 @@ import { CEILING, DEPTH, MIN_SCALE, TIMES, WORLD_W } from '../scene/shared';
 	<slot />
 </div>
 
-<!-- time of day: drag to blend between times; it snaps to a notch on release -->
-<div data-time class="time-dial" hidden>
-	<i class="ph ph-sun-horizon time-icon" data-time-icon aria-hidden="true"></i>
-	<span class="time-label" data-time-label aria-hidden="true"></span>
-	<div class="time-track">
-		{/* one notch per time, plus sunrise again at the end: the day loops */}
-		{[...TIMES, TIMES[0]].map((_, i) => <span class="time-notch" style={`--i: ${i / TIMES.length}`}></span>)}
-		<input data-time-input type="range" min="0" max={TIMES.length} step="0.01" value="1" aria-label="Time of day" />
-	</div>
-</div>
+<!-- the canvas's time machine (behind the cabin) moves the day on when clicked; this does the same from the keyboard -->
+<button type="button" data-time-travel class="time-travel">Travel forward in time</button>
 
 <script>
 	import { TIMES, setTime, timeFromClock } from '../scene/shared';
 	import { mountWorld } from '../scene/world';
 
-	const N = TIMES.length; // the track runs 0 … N, and N is sunrise again
-	// always open on the visitor's own time of day; the slider is just for play
-	const clock = timeFromClock();
-	setTime(clock);
+	const N = TIMES.length;
+	// always open on the visitor's own time of day
+	let now = timeFromClock();
+	setTime(now);
 
 	const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-world]');
 	const root = document.querySelector<HTMLElement>('[data-world-root]');
 	const world = canvas && root ? mountWorld(canvas, root) : null;
+	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-	const dial = document.querySelector<HTMLElement>('[data-time]');
-	const input = document.querySelector<HTMLInputElement>('[data-time-input]');
-	const label = document.querySelector<HTMLElement>('[data-time-label]');
-	const icon = document.querySelector<HTMLElement>('[data-time-icon]');
-	if (dial && input && label && icon) {
-		const ICONS = ['ph-sun-horizon', 'ph-sun-dim', 'ph-sun', 'ph-sun-horizon', 'ph-moon', 'ph-moon-stars'];
-		const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-		let anim = 0;
-
-		const show = (v: number) => {
-			setTime(v);
+	// the day moves on to the next time while the box is away: the sky shifts
+	// over a couple of seconds instead of cutting
+	let anim = 0;
+	const forward = () => {
+		cancelAnimationFrame(anim);
+		const from = Math.round(now);
+		const to = from + 1;
+		const done = () => {
+			now = to % N;
+			setTime(now);
 			world?.render();
-			input.value = String(v);
-			const i = Math.round(v) % N;
-			label.textContent = TIMES[i].label;
-			input.setAttribute('aria-valuetext', TIMES[i].label);
-			icon.className = `ph ${ICONS[i]} time-icon`;
-			input.style.setProperty('--fill', `${(v / N) * 100}%`);
 		};
-		// glide to a notch: the sky shifts over a moment instead of cutting
-		const goTo = (target: number) => {
-			cancelAnimationFrame(anim);
-			let from = +input.value;
-			// stepping back from sunrise wraps round to the sunrise at the far end
-			if (target < 0) {
-				from += N;
-				target += N;
-			}
-			target = Math.min(N, Math.max(0, target));
-			// arriving at the far end's sunrise, hop the thumb back to the start;
-			// both ends look the same, so the scene doesn't change
-			const land = () => show(target === N ? 0 : target);
-			if (reduce || from === target) return land();
-			const dur = 250 + Math.abs(target - from) * 350;
-			const start = performance.now();
-			const step = (now: number) => {
-				const u = Math.min(1, (now - start) / dur);
-				show(from + (target - from) * (1 - Math.pow(1 - u, 3)));
-				if (u < 1) anim = requestAnimationFrame(step);
-				else land();
-			};
-			anim = requestAnimationFrame(step);
+		if (reduce) return done();
+		const delay = 700;
+		const dur = 2200;
+		const start = performance.now();
+		const step = (t: number) => {
+			const u = Math.min(1, Math.max(0, (t - start - delay) / dur));
+			now = from + (to - from) * (u * u * (3 - 2 * u));
+			setTime(now);
+			if (u < 1) anim = requestAnimationFrame(step);
+			else done();
 		};
-
-		input.addEventListener('pointerdown', () => cancelAnimationFrame(anim));
-		input.addEventListener('input', () => show(+input.value));
-		input.addEventListener('change', () => goTo(Math.round(+input.value)));
-		input.addEventListener('keydown', (e) => {
-			const now = Math.round(+input.value);
-			const next = { ArrowLeft: now - 1, ArrowDown: now - 1, ArrowRight: now + 1, ArrowUp: now + 1, Home: 0, End: N - 1 }[e.key];
-			if (next === undefined) return;
-			e.preventDefault();
-			goTo(next);
-		});
-		show(clock);
-		dial.hidden = false;
+		anim = requestAnimationFrame(step);
+	};
+	if (world) {
+		world.onTravel = forward;
+		document.querySelector('[data-time-travel]')?.addEventListener('click', () => world.travel());
 	}
 </script>

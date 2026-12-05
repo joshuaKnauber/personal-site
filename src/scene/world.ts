@@ -209,10 +209,36 @@ export function mountWorld(canvas: HTMLCanvasElement, root: HTMLElement) {
 		render();
 	}).observe(document.documentElement);
 	window.addEventListener('scroll', () => reduceMotion && render(), { passive: true });
-	window.addEventListener('pointermove', (e) => (pointer = { cx: e.clientX, cy: e.clientY }), { passive: true });
 	document.addEventListener('pointerleave', () => (pointer = null));
 
-	const api = { render };
+	// the time machine behind the cabin: the canvas takes no pointer events
+	// (the page sits on top of it), so hit-test it from the document
+	const interactive = (t: EventTarget | null) => t instanceof Element && !!t.closest('a, button, input, textarea, select, label, [role="button"]');
+	const onTardis = (cx: number, cy: number) => {
+		const v = view();
+		return ground.hitTardis((cx - offsetX) / scale, cy / scale - v.top + GROUND_H);
+	};
+	let hovering = false;
+	window.addEventListener(
+		'pointermove',
+		(e) => {
+			pointer = { cx: e.clientX, cy: e.clientY };
+			const hit = !interactive(e.target) && onTardis(e.clientX, e.clientY);
+			if (hit !== hovering) document.documentElement.style.cursor = (hovering = hit) ? 'pointer' : '';
+		},
+		{ passive: true },
+	);
+	const api = {
+		render,
+		/** called when the box sets off, to move the day on */
+		onTravel: null as null | (() => void),
+		travel() {
+			if (ground.travel()) api.onTravel?.();
+		},
+	};
+	document.addEventListener('click', (e) => {
+		if (!interactive(e.target) && onTardis(e.clientX, e.clientY)) api.travel();
+	});
 	if (reduceMotion) return api;
 	let last = performance.now();
 	const loop = (now: number) => {

@@ -427,7 +427,11 @@ const NEAR_TREES = [
 const OAK = [985, 66] as const;
 // drawn in its own small units, then scaled up by s so it sits right next to
 // the people (about 17 tall) and the trees
-const CABIN = { x: 1150, front: 10, side: 14, h: 9, gable: 7, s: 2 };
+const CABIN = { x: 1150, w: 18, h: 8.5, roof: 7.5, s: 2 };
+// a little blue police box, peeking out from behind the cabin's right end
+const TARDIS = { x: 1172, w: 10, h: 22 };
+/** how long it takes to leave, to be away, and to fade back in (seconds) */
+const TRIP = { leave: 2.6, away: 0.9, arrive: 1.8 };
 
 // flowers scattered over the meadow, denser and bigger towards the viewer
 const FLOWERS = (() => {
@@ -510,8 +514,8 @@ function drawGrass(ctx: CanvasRenderingContext2D, t: number, wind: number) {
 }
 
 /**
- * the knolls: a touch richer than the meadow behind (nearer, less air in
- * front of them), a lit rim along the top, and a band of shade in the
+ * the knolls: a flat, touch richer green than the meadow behind (nearer,
+ * less air in front of them), a lit rim along the top, and a band of shade in the
  * meadow just behind, so each one stands clear of the ground beyond
  */
 function drawKnolls(ctx: CanvasRenderingContext2D) {
@@ -528,11 +532,10 @@ function drawKnolls(ctx: CanvasRenderingContext2D) {
 		ctx.globalAlpha = 0.6;
 		ctx.fill(path);
 		ctx.restore();
-		const g = ctx.createLinearGradient(0, k.top, 0, MEADOW_BOTTOM);
-		g.addColorStop(0, mixColor(look.meadow[0], look.meadow[1], 0.6));
-		g.addColorStop(1, mixColor(look.meadow[1], look.ink, 0.25));
-		ctx.fillStyle = g;
+		// one flat, slightly richer green: it's nearer, with less air in front
+		ctx.fillStyle = mixColor(look.meadow[0], look.meadow[1], 0.75);
 		ctx.fill(path);
+		drawPatches(ctx, KNOLL_PATCHES, path);
 		// lit rim along the top
 		ctx.save();
 		ctx.clip(path);
@@ -570,6 +573,71 @@ function drawMeadowForm(ctx: CanvasRenderingContext2D) {
 	ctx.restore();
 }
 
+// Patches of warmer and cooler green, the way grass is painted: broad, soft-
+// edged, irregular, and squashed flatter and smaller with distance.
+type Patches = { light: Path2D; deep: Path2D };
+function makePatches(seed: number, n: number, at: (rnd: () => number) => { x: number; y: number; u: number } | null): Patches {
+	let st = seed;
+	const rnd = () => (st = (st * 16807) % 2147483647) / 2147483647;
+	const light = new Path2D();
+	const deep = new Path2D();
+	for (let i = 0; i < n; i++) {
+		const p = at(rnd);
+		if (!p) continue;
+		const w = 14 + p.u * 110 * (0.5 + rnd());
+		const hgt = w * (0.1 + p.u * 0.08);
+		const path = rnd() < 0.5 ? light : deep;
+		const ph = rnd() * (Math.PI * 2);
+		const k = 24;
+		for (let j = 0; j <= k; j++) {
+			const a = (j / k) * (Math.PI * 2);
+			// a wobbly outline, so no two patches are the same shape
+			const r = 1 + 0.18 * Math.sin(a * 3 + ph) + 0.1 * Math.sin(a * 5 + ph * 2);
+			const px = p.x + Math.cos(a) * w * r;
+			const py = p.y + Math.sin(a) * hgt * r;
+			if (j) path.lineTo(px, py);
+			else path.moveTo(px, py);
+		}
+		path.closePath();
+	}
+	return { light, deep };
+}
+const MEADOW_PATCHES = makePatches(5150, 220, (rnd) => {
+	const x = rnd() * (WORLD_W + 200) - 100;
+	const u = Math.pow(rnd(), 1.2);
+	return { x, y: lerp(ridgeY(x) + 4, MEADOW_BOTTOM, u), u };
+});
+const KNOLL_PATCHES = makePatches(8282, 90, (rnd) => {
+	const k = KNOLLS[0];
+	const x = lerp(k.x0, k.x1, rnd());
+	const top = knollY(k, x);
+	if (!isFinite(top)) return null;
+	const u = 0.5 + rnd() * 0.5;
+	return { x, y: lerp(top + 3, MEADOW_BOTTOM + 6, rnd()), u };
+});
+function drawPatches(ctx: CanvasRenderingContext2D, p: Patches, clip: Path2D) {
+	ctx.save();
+	ctx.clip(clip);
+	ctx.globalAlpha = 0.22 * (1 - darkness() * 0.5);
+	ctx.fillStyle = highlight();
+	ctx.fill(p.light);
+	ctx.globalAlpha = 0.35;
+	ctx.fillStyle = look.shadow;
+	ctx.fill(p.deep);
+	ctx.restore();
+}
+
+let MEADOW_P: Path2D | null = null;
+const MEADOW_PATH = () => {
+	if (MEADOW_P) return MEADOW_P;
+	const p = new Path2D();
+	p.moveTo(0, MEADOW_BOTTOM + 4);
+	for (const [x, y] of RIDGE) p.lineTo(x, y);
+	p.lineTo(WORLD_W, MEADOW_BOTTOM + 4);
+	p.closePath();
+	return (MEADOW_P = p);
+};
+
 function drawRidge(ctx: CanvasRenderingContext2D) {
 	const top = Math.min(...RIDGE.map((p) => p[1]));
 	const g = ctx.createLinearGradient(0, top, 0, MEADOW_BOTTOM);
@@ -582,6 +650,7 @@ function drawRidge(ctx: CanvasRenderingContext2D) {
 	ctx.lineTo(WORLD_W, MEADOW_BOTTOM + 4);
 	ctx.closePath();
 	ctx.fill();
+	drawPatches(ctx, MEADOW_PATCHES, MEADOW_PATH());
 	drawMeadowForm(ctx);
 	drawKnolls(ctx);
 	ctx.fillStyle = mixColor(look.meadow[1], look.ink, 0.2);
@@ -624,87 +693,192 @@ function groundShadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
 	ctx.fill();
 }
 
+// ---------- paint ----------
+// Everything in the foreground is painted flat, the way a 2D background
+// painting is: a base colour, a few hard-edged shapes of shade and light, and
+// marks that belong to the thing itself (patches in the grass, curls in the
+// wool, tiles on the roof) rather than a texture laid over the top.
+const TAU = Math.PI * 2;
+/** a steady pseudo-random number for (a, b), so painted marks don't jitter */
+const hash = (a: number, b: number) => {
+	const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+	return v - Math.floor(v);
+};
+/** the lighter tone a colour takes where the light catches it (by default the grass's light) */
+const lightOf = (c: string, k = 0.3, tint = highlight()) => mixColor(c, tint, k * (1 - darkness() * 0.7));
 /**
- * shade whatever path is current: lit on the side towards the light, falling
- * off into shadow on the far, lower side
+ * the deeper tone of a colour in shade: the scene's shadow laid over it,
+ * k times as strongly, as a solid colour rather than a translucent wash
  */
-function shadeVolume(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, lit = 0.45) {
-	const d = away();
+const shadeOf = (c: string, k = 1) => {
+	const m = look.shadow.match(/rgba?\(([^)]+)\)/);
+	if (!m) return mixColor(c, look.shadow, 0.3 * k);
+	const [r, g, b, a = 1] = m[1].split(',').map(Number);
+	return mixColor(c, `rgb(${r},${g},${b})`, Math.min(0.9, a * k));
+};
+
+// ---------- trees, painted in brush dabs ----------
+// Foliage is built the way a painter blocks in a tree: a dark mass, then
+// short flat dabs of a mid tone (the halftone), then light dabs where the
+// clumps turn to the sun, and a few brighter ones on the very tops. Each
+// dab's tone comes from where it sits on the clump relative to the light, so
+// the turn from shade to light is made of dabs rather than a gradient, and
+// dabs sticking out past the silhouette break up its edge.
+type Foliage = { base: Path2D; tones: [Path2D, Path2D, Path2D, Path2D] };
+const FOLIAGE = new Map<string, Foliage>();
+
+/**
+ * one flat brush mark, `len` along `ang`: a needle tapers to a point at its
+ * head (conifer branches), a leaf dab is a rounded, slightly ragged blob
+ */
+function dab(p: Path2D, x: number, y: number, len: number, wid: number, ang: number, rnd: () => number, needle = false) {
+	const c = Math.cos(ang);
+	const s = Math.sin(ang);
+	const w = wid / 2;
+	const pts = needle
+		? [[-len / 2, -w * 0.8], [len * 0.1, -w], [len / 2, (rnd() - 0.5) * w * 0.4], [len * 0.1, w], [-len / 2, w * 0.7]]
+		: [
+				[-len / 2, -w * (0.3 + rnd() * 0.3)],
+				[-len * 0.2, -w * (0.85 + rnd() * 0.3)],
+				[len * 0.25, -w],
+				[len / 2, -w * (0.1 + rnd() * 0.3)],
+				[len * 0.35, w * (0.7 + rnd() * 0.3)],
+				[-len * 0.25, w],
+			];
+	pts.forEach(([a, b], i) => (i ? p.lineTo(x + a * c - b * s, y + a * s + b * c) : p.moveTo(x + a * c - b * s, y + a * s + b * c)));
+	p.closePath();
+}
+
+/** light falling on a surface facing (nx, ny, nz), from the side the light is on */
+function lambert(nx: number, ny: number, nz: number, d: number) {
+	const L = [-d * 0.55, -0.75, 0.38];
+	const m = Math.hypot(L[0], L[1], L[2]);
+	return (nx * L[0] + ny * L[1] + nz * L[2]) / m;
+}
+/** which of the four tones a dab takes */
+const toneOf = (v: number) => (v < 0.12 ? 0 : v < 0.45 ? 1 : v < 0.72 ? 2 : 3);
+
+/** paint the foliage, built once per tree (and per side the light is on), in the tree's own units */
+function drawFoliage(ctx: CanvasRenderingContext2D, f: Foliage, x: number, base: number, h: number, sway: number) {
 	ctx.save();
-	ctx.clip();
-	const g = ctx.createLinearGradient(x - d * r, y - r, x + d * r * 0.8, y + r * 0.8);
-	g.addColorStop(0, withAlpha(highlight(), lit * (1 - darkness() * 0.6)));
-	g.addColorStop(0.35, withAlpha(highlight(), 0));
-	g.addColorStop(0.55, withAlpha(look.shadow, 0));
-	g.addColorStop(1, look.shadow);
-	ctx.fillStyle = g;
-	ctx.fillRect(x - r * 2, y - r * 2, r * 4, r * 4);
+	ctx.translate(x, base);
+	// lean with the wind: the top moves, the foot stays put
+	ctx.transform(1, 0, -sway / h, 1, 0, 0);
+	const g = look.trees;
+	// light tones lean towards the sunlit meadow, so they stay rich and green
+	const sun = look.meadow[0];
+	const tones = [shadeOf(g, 2.2), g, lightOf(g, 0.55, sun), lightOf(sun, 0.35, mixColor(highlight(), '#f4eca0', 0.3))];
+	ctx.fillStyle = tones[0];
+	ctx.fill(f.base);
+	f.tones.forEach((p, i) => {
+		ctx.fillStyle = tones[i];
+		ctx.fill(p);
+	});
 	ctx.restore();
 }
 
-/** a conifer: tiers with drooping, toothed skirts; dark on the side away from the light */
-function drawConifer(ctx: CanvasRenderingContext2D, x: number, base: number, h: number, t: number, wind: number) {
-	groundShadow(ctx, x, base, h * 0.42);
-	const d = away();
-	ctx.fillStyle = mixColor(look.trees, look.ink, 0.45);
-	ctx.fillRect(x - h * 0.035, base - h * 0.2, h * 0.07, h * 0.22); // trunk
-	const sway = (Math.sin(t * 1.2 + x * 0.1) * 0.6 + wind) * h * 0.025;
-	const tiers = 4;
-	const tier = (k: number) => {
-		const u0 = k / tiers; // 0 at the bottom tier
-		const bottom = base - h * (0.12 + u0 * 0.62);
-		const top = base - h * (0.5 + u0 * 0.5) - h * 0.08;
-		const w = h * (0.36 - u0 * 0.2);
-		const cx = x + sway * (0.3 + u0);
-		const tx = x + sway * (0.5 + u0 * 1.2);
-		return { bottom, top, w, cx, tx };
-	};
-	for (let k = 0; k < tiers; k++) {
-		const { bottom, top, w, cx, tx } = tier(k);
-		const skirt = (path: Path2D | CanvasRenderingContext2D, from: number, to: number) => {
-			// toothed lower edge, drooping at the ends
-			const n = 6;
-			for (let j = 0; j <= n; j++) {
-				const u = from + ((to - from) * j) / n;
-				const px = cx + u * w;
-				const py = bottom + (1 - u * u) * -h * 0.03 + (j % 2 ? -h * 0.025 : 0);
-				path.lineTo(px, py);
-			}
-		};
-		const body = new Path2D();
-		body.moveTo(tx, top);
-		body.lineTo(cx - w, bottom);
-		skirt(body, -1, 1);
-		body.closePath();
-		ctx.fillStyle = look.trees;
-		ctx.fill(body);
-		// shadow half
-		const half = new Path2D();
-		half.moveTo(tx, top);
-		half.lineTo(cx + d * w, bottom);
-		skirt(half, d, d * 0.1);
-		half.closePath();
-		ctx.fillStyle = look.shadow;
-		ctx.fill(half);
-		ctx.fill(half);
-		// lit edge down the other flank
-		ctx.globalAlpha = 0.55 * (1 - darkness() * 0.7);
-		ctx.fillStyle = highlight();
-		ctx.beginPath();
-		ctx.moveTo(tx, top);
-		ctx.lineTo(cx - d * w, bottom);
-		ctx.lineTo(cx - d * w * 0.72, bottom - h * 0.03);
-		ctx.closePath();
-		ctx.fill();
-		ctx.globalAlpha = 1;
-	}
+const CONIFER_TIERS = 4;
+function coniferTier(h: number, k: number) {
+	const u0 = k / CONIFER_TIERS; // 0 at the bottom tier
+	return { bottom: -h * (0.12 + u0 * 0.62), top: -h * (0.5 + u0 * 0.5) - h * 0.08, w: h * (0.36 - u0 * 0.2) };
 }
 
-/** a broad tree: a trunk and a round head of foliage clumps */
+function coniferFoliage(x: number, h: number, d: number): Foliage {
+	const key = `c${x}|${h}|${d}`;
+	const hit = FOLIAGE.get(key);
+	if (hit) return hit;
+	const rnd = seeded(Math.floor(x * 977 + h * 131) + 1);
+	const base = new Path2D();
+	const tones: Foliage['tones'] = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+	for (let k = 0; k < CONIFER_TIERS; k++) {
+		const { bottom, top, w } = coniferTier(h, k);
+		// the dark mass: the tier with a drooping, toothed skirt
+		base.moveTo(0, top);
+		base.lineTo(-w * 0.95, bottom);
+		for (let j = 0; j <= 8; j++) {
+			const u = -0.95 + (1.9 * j) / 8;
+			base.lineTo(u * w, bottom - (1 - u * u) * h * 0.03 + (j % 2 ? -h * 0.03 : 0));
+		}
+		base.closePath();
+		// dabs: drooping branch strokes, angled out and down from the trunk
+		const n = Math.round(((w * (bottom - top)) / Math.max(1.8, h * 0.04) ** 2) * 1.8);
+		for (let i = 0; i < n; i++) {
+			const v = Math.sqrt(rnd()); // 0 at the tip of the tier, 1 at its skirt
+			const xn = (rnd() * 2 - 1) * 1.04;
+			const px = xn * w * v;
+			const py = top + v * (bottom - top) - (1 - xn * xn) * h * 0.02 * v;
+			// lit on the side towards the light and on the upper faces of the
+			// branches; dark tucked in under the tier above and near the trunk
+			const light =
+				0.16 + -d * xn * 0.35 + (v - 0.55) * 0.5 + (Math.abs(xn) - 0.4) * 0.2 + (k / CONIFER_TIERS) * 0.12 + (rnd() - 0.5) * 0.2;
+			const len = Math.max(1.4, h * (0.045 + rnd() * 0.035));
+			const ang = (xn >= 0 ? 0.5 : Math.PI - 0.5) + (rnd() - 0.5) * 0.5;
+			dab(tones[toneOf(light)], px, py, len, len * (0.26 + rnd() * 0.12), ang, rnd, true);
+		}
+	}
+	const f = { base, tones };
+	FOLIAGE.set(key, f);
+	return f;
+}
+
+const OAK_CLUMPS = [[-0.34, 0.1, 0.24], [0.32, 0.12, 0.25], [0, -0.12, 0.3], [-0.2, -0.24, 0.22], [0.22, -0.22, 0.22], [0, 0.16, 0.26], [-0.44, -0.04, 0.17], [0.46, -0.02, 0.17]];
+
+function oakFoliage(x: number, h: number, d: number): Foliage {
+	const key = `o${x}|${h}|${d}`;
+	const hit = FOLIAGE.get(key);
+	if (hit) return hit;
+	const rnd = seeded(Math.floor(x * 613 + h * 71) + 1);
+	const cy = -h * 0.7;
+	const base = new Path2D();
+	for (const [ox, oy, r] of OAK_CLUMPS) {
+		base.moveTo(ox * h + r * h * 0.72, cy + oy * h);
+		base.arc(ox * h, cy + oy * h, r * h * 0.72, 0, Math.PI * 2);
+	}
+	const tones: Foliage['tones'] = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+	const weights = OAK_CLUMPS.map(([, , r]) => r * r);
+	const total = weights.reduce((a, b) => a + b, 0);
+	const n = Math.round(h * 7);
+	for (let i = 0; i < n; i++) {
+		// pick a clump, by size, and a spot on it
+		let pick = rnd() * total;
+		let c = 0;
+		while (pick > weights[c]) pick -= weights[c++];
+		const [ox, oy, r] = OAK_CLUMPS[c];
+		const a = rnd() * Math.PI * 2;
+		const rr = Math.sqrt(rnd()) * 1.06;
+		const nx = Math.cos(a) * rr;
+		const ny = Math.sin(a) * rr;
+		const nz = Math.sqrt(Math.max(0, 1 - rr * rr));
+		const px = ox * h + nx * r * h;
+		const py = cy + oy * h + ny * r * h;
+		// the clump's own turn to the light, plus the crown's: the top of the
+		// tree is lit, the underside of the crown sits in its own shade
+		const light = 0.75 * lambert(nx, ny, nz, d) + 0.06 - (oy + 0.05) * 1.0 + (rnd() - 0.5) * 0.18;
+		const len = Math.max(1.6, h * (0.065 + rnd() * 0.045));
+		// strokes follow round the clump, loosely
+		const ang = a + Math.PI / 2 + (rnd() - 0.5) * 1.3;
+		dab(tones[toneOf(light)], px, py, len, len * (0.4 + rnd() * 0.25), ang, rnd);
+	}
+	const f = { base, tones };
+	FOLIAGE.set(key, f);
+	return f;
+}
+
+/** a conifer: a short trunk under tiers of drooping branches, painted in dabs */
+function drawConifer(ctx: CanvasRenderingContext2D, x: number, base: number, h: number, t: number, wind: number) {
+	groundShadow(ctx, x, base, h * 0.42);
+	ctx.fillStyle = mixColor(look.trees, look.ink, 0.45);
+	ctx.fillRect(x - h * 0.035, base - h * 0.2, h * 0.07, h * 0.22); // trunk
+	const sway = (Math.sin(t * 1.2 + x * 0.1) * 0.6 + wind) * h * 0.03;
+	drawFoliage(ctx, coniferFoliage(x, h, away()), x, base, h, sway);
+}
+
+/** a broad tree: a trunk and a round crown of clumps, painted in dabs */
 function drawOak(ctx: CanvasRenderingContext2D, x: number, base: number, h: number, t: number, wind: number) {
 	groundShadow(ctx, x, base, h * 0.6);
 	const sway = (Math.sin(t * 0.9 + 2) * 0.5 + wind) * h * 0.015;
-	ctx.fillStyle = mixColor(look.trees, look.ink, 0.45);
+	const bark = mixColor(look.trees, look.ink, 0.45);
+	ctx.fillStyle = bark;
 	ctx.beginPath(); // trunk, splitting into two limbs
 	ctx.moveTo(x - 1.4, base);
 	ctx.lineTo(x - 0.8, base - h * 0.42);
@@ -717,18 +891,11 @@ function drawOak(ctx: CanvasRenderingContext2D, x: number, base: number, h: numb
 	ctx.lineTo(x + 1.6, base);
 	ctx.closePath();
 	ctx.fill();
-	const cy = base - h * 0.7;
-	const clumps = [[-0.34, 0.1, 0.24], [0.32, 0.12, 0.25], [0, -0.12, 0.3], [-0.2, -0.24, 0.22], [0.22, -0.22, 0.22], [0, 0.16, 0.26], [-0.44, -0.04, 0.17], [0.46, -0.02, 0.17]];
-	ctx.beginPath();
-	for (const [ox, oy, r] of clumps) {
-		const px = x + ox * h + sway * (1 - oy * 2);
-		const py = cy + oy * h;
-		ctx.moveTo(px + r * h, py);
-		ctx.arc(px, py, r * h, 0, Math.PI * 2);
-	}
-	ctx.fillStyle = look.trees;
-	ctx.fill();
-	shadeVolume(ctx, x, cy, h * 0.5, 0.55);
+	// the lit side of the trunk, a flat stripe
+	ctx.fillStyle = lightOf(bark, 0.25, '#e8d8b0');
+	const d = away();
+	ctx.fillRect(x - d * 0.9 - 0.4, base - h * 0.42, 0.8, h * 0.42);
+	drawFoliage(ctx, oakFoliage(x, h, d), x, base, h, sway * 2);
 }
 
 function drawTrees(ctx: CanvasRenderingContext2D, t: number, wind: number) {
@@ -741,37 +908,128 @@ function drawNearTrees(ctx: CanvasRenderingContext2D, t: number, wind: number) {
 	for (const [k, x, h] of NEAR_TREES) drawConifer(ctx, x, knollY(KNOLLS[k], x) + 3, h, t, wind);
 }
 
-// The cabin, seen three-quarters on: a gable end facing the valley, a side
-// wall running back to the right, a roof over it, a chimney and a fence.
+/**
+ * The police box behind the cabin, painted flat like everything else. When
+ * set off it shudders, starts to spin, and lifts away faster and faster,
+ * flickering out as it goes; a moment later it fades back in at home, the
+ * way it always does: in pulses.
+ * A spinning box is drawn as its two visible faces, each as wide as it is
+ * turned towards us, the far one in shade.
+ */
+function drawTardis(ctx: CanvasRenderingContext2D, td: Ground['tardis'], t: number) {
+	if (td.phase === 'away') return;
+	const { x, w, h } = TARDIS;
+	const base = ridgeY(x) + 1;
+	const dark = darkness();
+	const u = td.t;
+	let spin = 0;
+	let lift = 0;
+	let alpha = 1;
+	let shake = 0;
+	if (td.phase === 'leave') {
+		shake = u < 0.6 ? Math.sin(u * 60) * 0.4 : 0;
+		spin = u > 0.3 ? 0.5 * 11 * (u - 0.3) ** 2 : 0;
+		lift = u > 0.6 ? 80 * (u - 0.6) ** 2 : 0;
+		// flickering out: pulses that fade
+		const fade = Math.max(0, Math.min(1, (u - 1.6) / (TRIP.leave - 1.6)));
+		alpha = (1 - fade) * (1 - fade * 0.6 * (0.5 + 0.5 * Math.sin(u * 16)));
+	} else if (td.phase === 'arrive') {
+		const k = u / TRIP.arrive;
+		alpha = Math.min(1, k * 1.15) * (k > 0.9 ? 1 : 0.55 + 0.45 * Math.sin(u * 9 - Math.PI / 2));
+	}
+	if (alpha <= 0.01) return;
+	if (td.phase === 'idle') groundShadow(ctx, x, base, w * 0.8);
+	const blue = mixColor(mixColor('#22508e', look.range(1, 0.3), 0.12), look.figure, dark * 0.45);
+	const deep = shadeOf(blue, 1.6);
+	const pane = dark > 0.3 ? look.window : mixColor('#eef2f0', blue, 0.15);
+
+	ctx.save();
+	ctx.globalAlpha = alpha;
+	ctx.translate(x + shake, base - lift);
+	const c = Math.cos(spin);
+	const sn = Math.sin(spin);
+	const fa = Math.abs(c) * w; // the face towards us
+	const fb = Math.abs(sn) * w; // the side turning into view
+	const total = fa + fb;
+	const left = -total / 2;
+	// which face leads depends on the way it's turning
+	const faces = sn * c >= 0 ? [[left, fa, false], [left + fa, fb, true]] : [[left, fb, true], [left + fb, fa, false]];
+	const body = h - 3.2;
+	for (const [fx, fw, shaded] of faces as [number, number, boolean][]) {
+		if (fw < 0.2) continue;
+		ctx.fillStyle = shaded ? deep : blue;
+		ctx.fillRect(fx, -body, fw, body);
+		// the sign band at the top, a dark strip with a pale panel
+		ctx.fillStyle = shadeOf(blue, 2.4);
+		ctx.fillRect(fx, -body, fw, 1.6);
+		if (fw > 2) {
+			ctx.fillStyle = withAlpha(pane, 0.7);
+			ctx.fillRect(fx + fw * 0.2, -body + 0.45, fw * 0.6, 0.7);
+		}
+		// two doors of panels: windows in the top row, then recessed panels
+		if (fw > 2.5) {
+			const cols = 2;
+			const pw = (fw - 1.6) / cols - 0.5;
+			for (let i = 0; i < cols; i++) {
+				const px = fx + 0.8 + i * (pw + 1);
+				for (let r = 0; r < 4; r++) {
+					const py = -body + 2.6 + r * ((body - 4) / 4);
+					ctx.fillStyle = r === 0 ? (shaded ? shadeOf(pane, 1.2) : pane) : shadeOf(shaded ? deep : blue, 1.1);
+					ctx.fillRect(px, py, pw, (body - 4) / 4 - 0.9);
+				}
+			}
+		}
+	}
+	// the lit edge where the faces meet the light, and the corner posts
+	ctx.fillStyle = shadeOf(blue, 1.2);
+	ctx.fillRect(left - 0.4, -body, 0.8, body);
+	ctx.fillRect(left + total - 0.4, -body, 0.8, body);
+	// roof: a stepped cap, and the lamp on top
+	ctx.fillStyle = blue;
+	ctx.fillRect(left - 0.6, -body - 1.1, total + 1.2, 1.2);
+	ctx.fillStyle = shadeOf(blue, 0.8);
+	ctx.fillRect(left + total * 0.12, -body - 2.2, total * 0.76, 1.2);
+	// the lamp flashes while it travels, and glows softly at night
+	const flash = td.phase === 'idle' ? dark * 0.6 : 0.5 + 0.5 * Math.sin(t * 9);
+	if (flash > 0.05) {
+		const g = ctx.createRadialGradient(0, -body - 3, 0, 0, -body - 3, 6);
+		g.addColorStop(0, `rgba(255,250,225,${0.55 * flash})`);
+		g.addColorStop(1, 'rgba(255,250,225,0)');
+		ctx.fillStyle = g;
+		ctx.fillRect(-6, -body - 9, 12, 12);
+	}
+	ctx.fillStyle = mixColor('#dfe8f0', '#fff6d8', flash);
+	ctx.fillRect(-0.8, -body - 3.8, 1.6, 1.7);
+	ctx.fillStyle = shadeOf(blue, 1);
+	ctx.fillRect(-1.1, -body - 4.2, 2.2, 0.5);
+	ctx.restore();
+}
+
+// The cabin, drawn flat from the front like a storybook house: a long wall,
+// a roof seen side-on, a chimney, a door, two shuttered windows, and a fence.
 const cabinGeom = () => {
-	const { x, front, side, h, gable, s } = CABIN;
-	const x0 = x - (front + side) / 2; // left corner
-	const x1 = x0 + front; // front corner
-	const x2 = x1 + side; // back corner
+	const { x, w, h, roof, s } = CABIN;
 	// in the cabin's own units, scaled about (x, base) when drawn
-	const base = Math.max(ridgeY(x - ((front + side) / 2) * s), ridgeY(x + ((front + side) / 2) * s)) + 1;
+	const base = Math.max(ridgeY(x - (w / 2) * s), ridgeY(x + (w / 2) * s)) + 1;
 	const eave = base - h;
-	const apex = { x: (x0 + x1) / 2, y: eave - gable };
-	// the ridge runs back with the side wall, rising a touch in perspective
-	const ridgeEnd = { x: apex.x + side, y: apex.y - 1 };
-	return { x0, x1, x2, base, eave, apex, ridgeEnd };
+	const ridge = eave - roof;
+	return { x0: x - w / 2, x1: x + w / 2, base, eave, ridge };
 };
 
 // chimney top, where the smoke starts
 const chimneyTop = () => {
-	const { x1, apex, base } = cabinGeom();
+	const { ridge, base } = cabinGeom();
 	const { x, s } = CABIN;
-	// the chimney sits at (x1 + 6.5, apex.y - 3.5) in the cabin's own units
-	return { x: x + (x1 + 6.5 - x) * s, y: base + (apex.y - 3.5 - base) * s };
+	// the chimney sits at (x + 4.5, ridge - 2.5) in the cabin's own units
+	return { x: x + 4.5 * s, y: base + (ridge - 2.5 - base) * s };
 };
 
 function drawCabin(ctx: CanvasRenderingContext2D, t: number) {
-	const { x0, x1, x2, base, eave, apex, ridgeEnd } = cabinGeom();
-	const d = away();
+	const { x0, x1, base, eave, ridge } = cabinGeom();
 	const glow = darkness();
 	const { x: cx, s: S } = CABIN;
-	const right = cx + (x2 - cx) * S;
-	groundShadow(ctx, cx, base, (x2 - x0) * S * 0.7);
+	const right = cx + (x1 + 2 - cx) * S;
+	groundShadow(ctx, cx, base, (x1 - x0) * S * 0.6);
 
 	// fence running off down the slope, behind the cabin
 	ctx.strokeStyle = mixColor(look.cabin, look.ink, 0.45);
@@ -793,80 +1051,71 @@ function drawCabin(ctx: CanvasRenderingContext2D, t: number) {
 	ctx.scale(S, S);
 	ctx.translate(-cx, -base);
 
-	// walls: the gable end and the side, sunk a little into the slope
-	ctx.fillStyle = look.cabin;
-	ctx.beginPath();
-	ctx.moveTo(x0, base + 3);
-	ctx.lineTo(x0, eave);
-	ctx.lineTo(apex.x, apex.y);
-	ctx.lineTo(x1, eave);
-	ctx.lineTo(x2, eave);
-	ctx.lineTo(x2, base + 3);
-	ctx.closePath();
-	ctx.fill();
-	// whichever face is turned from the light sits in shadow
-	ctx.fillStyle = look.shadow;
-	ctx.beginPath();
-	if (d > 0) ctx.rect(x1, eave, x2 - x1, base + 3 - eave);
-	else {
-		ctx.moveTo(x0, base + 3);
-		ctx.lineTo(x0, eave);
-		ctx.lineTo(apex.x, apex.y);
-		ctx.lineTo(x1, eave);
-		ctx.lineTo(x1, base + 3);
-		ctx.closePath();
-	}
-	ctx.fill();
-	// timber corner posts
-	ctx.fillStyle = mixColor(look.cabin, look.ink, 0.35);
-	ctx.fillRect(x1 - 0.4, eave, 0.8, base - eave + 3);
-
-	// roof over the side, with an overhang at the eave and the gable
-	ctx.fillStyle = look.roof;
-	ctx.beginPath();
-	ctx.moveTo(apex.x - 0.3, apex.y - 0.8);
-	ctx.lineTo(ridgeEnd.x + 0.6, ridgeEnd.y - 0.8);
-	ctx.lineTo(x2 + 2, eave + 1.2);
-	ctx.lineTo(x1 + 1.6, eave + 1.6);
-	ctx.closePath();
-	ctx.fill();
-	// shingle rows and the roof's own light
-	ctx.strokeStyle = look.shadow;
-	ctx.lineWidth = 0.4;
-	ctx.beginPath();
-	for (const u of [0.33, 0.66]) {
-		ctx.moveTo(lerp(apex.x, x1 + 1.6, u), lerp(apex.y, eave + 1.6, u));
-		ctx.lineTo(lerp(ridgeEnd.x, x2 + 2, u), lerp(ridgeEnd.y, eave + 1.2, u));
-	}
-	ctx.stroke();
-	ctx.fillStyle = withAlpha(highlight(), 0.4 * (1 - glow * 0.7));
-	ctx.beginPath();
-	ctx.moveTo(apex.x - 0.3, apex.y - 0.8);
-	ctx.lineTo(ridgeEnd.x + 0.6, ridgeEnd.y - 0.8);
-	ctx.lineTo(ridgeEnd.x + 0.2, ridgeEnd.y + 0.4);
-	ctx.lineTo(apex.x + 0.4, apex.y + 0.4);
-	ctx.closePath();
-	ctx.fill();
-	// bargeboards along the gable
-	ctx.strokeStyle = look.roof;
-	ctx.lineWidth = 1.3;
-	ctx.lineCap = 'round';
-	ctx.beginPath();
-	ctx.moveTo(x0 - 1.4, eave + 1.2);
-	ctx.lineTo(apex.x, apex.y - 0.6);
-	ctx.lineTo(x1 + 1.4, eave + 1.2);
-	ctx.stroke();
-
-	// chimney, coming up through the roof (in the cabin's own units)
-	const c = { x: x1 + 6.5, y: apex.y - 3.5 };
+	// chimney, behind the roof
+	const c = { x: cx + 4.5, y: ridge - 2.5 };
 	ctx.fillStyle = mixColor(look.roof, look.ink, 0.25);
-	ctx.fillRect(c.x - 1.3, c.y, 2.6, 5.5);
+	ctx.fillRect(c.x - 1.2, c.y, 2.4, 6);
 	ctx.fillStyle = mixColor(look.roof, look.ink, 0.5);
-	ctx.fillRect(c.x - 1.6, c.y - 0.4, 3.2, 0.9);
+	ctx.fillRect(c.x - 1.5, c.y - 0.4, 3, 0.9);
+
+	// wall, sunk a little into the slope
+	const wall = new Path2D();
+	wall.rect(x0, eave, x1 - x0, base + 3 - eave);
+	ctx.fillStyle = look.cabin;
+	ctx.fill(wall);
+	// the shadow the eaves throw on the wall, a flat band
+	ctx.fillStyle = shadeOf(look.cabin, 1.3);
+	ctx.fillRect(x0, eave, x1 - x0, 1.5);
+	// a stone plinth along the foot of the wall
+	ctx.fillStyle = mixColor(look.range(1, 0.3), look.cabin, 0.6);
+	ctx.fillRect(x0, base - 0.6, x1 - x0, 3.6);
+	ctx.strokeStyle = shadeOf(look.cabin, 1.2);
+	ctx.lineWidth = 0.25;
+	ctx.beginPath();
+	for (let k = 0; k < 7; k++) {
+		const sx = x0 + 1.3 + k * 2.6 + (k % 2) * 0.6;
+		ctx.moveTo(sx, base - 0.6);
+		ctx.lineTo(sx, base + 0.6);
+	}
+	ctx.moveTo(x0, base - 0.6);
+	ctx.lineTo(x1, base - 0.6);
+	ctx.stroke();
+
+	// roof: seen side-on, overhanging the wall at the eaves and the ends
+	const roof = new Path2D();
+	roof.moveTo(x0 - 2.2, eave + 0.8);
+	roof.lineTo(x0 + 1.2, ridge);
+	roof.lineTo(x1 - 1.2, ridge);
+	roof.lineTo(x1 + 2.2, eave + 0.8);
+	roof.closePath();
+	ctx.fillStyle = look.roof;
+	ctx.fill(roof);
+	// rows of round-ended tiles, each row's scallops offset from the last
+	ctx.save();
+	ctx.clip(roof);
+	ctx.strokeStyle = shadeOf(look.roof, 1.2);
+	ctx.lineWidth = 0.3;
+	ctx.beginPath();
+	const rows = 5;
+	for (let r = 1; r <= rows; r++) {
+		const u = r / (rows + 0.3);
+		const yy = lerp(ridge, eave + 0.8, u);
+		const tile = 1.6;
+		for (let tx = x0 - 3 + (r % 2) * tile * 0.5; tx < x1 + 3; tx += tile) {
+			ctx.moveTo(tx, yy - 0.5);
+			ctx.quadraticCurveTo(tx + tile / 2, yy + 0.5, tx + tile, yy - 0.5);
+		}
+	}
+	ctx.stroke();
+	ctx.restore();
+	ctx.fillStyle = shadeOf(look.roof, 1.4);
+	ctx.fillRect(x0 - 2.2, eave, x1 - x0 + 4.4, 0.8);
+	ctx.fillStyle = lightOf(look.roof, 0.3, '#fff3dc');
+	ctx.fillRect(x0 + 1.2, ridge, x1 - x0 - 2.4, 0.6);
 
 	// windows: warm when it's dark, with light spilling out round them
 	const flicker = 0.9 + Math.sin(t * 7) * 0.05 + Math.sin(t * 13) * 0.05;
-	const wins = [[x1 + 3, eave + 2.4, 2.6, 2.8], [x1 + 8.4, eave + 2.4, 2.6, 2.8], [apex.x - 1, eave - 3.4, 2, 2]] as const;
+	const wins = [[x0 + 2.6, eave + 2.6, 2.8, 2.8], [x1 - 5.4, eave + 2.6, 2.8, 2.8]] as const;
 	if (glow > 0.02) {
 		for (const [wx, wy, ww, wh] of wins) {
 			const g = ctx.createRadialGradient(wx + ww / 2, wy + wh / 2, 0, wx + ww / 2, wy + wh / 2, 9);
@@ -880,22 +1129,28 @@ function drawCabin(ctx: CanvasRenderingContext2D, t: number) {
 	ctx.fillStyle = look.window;
 	for (const [wx, wy, ww, wh] of wins) ctx.fillRect(wx, wy, ww, wh);
 	ctx.globalAlpha = 1;
-	// window frames: a cross of glazing bars
+	// glazing bars, and shutters either side in the roof's colour
 	ctx.strokeStyle = mixColor(look.cabin, look.ink, 0.4);
 	ctx.lineWidth = 0.35;
 	ctx.beginPath();
-	for (const [wx, wy, ww, wh] of wins.slice(0, 2)) {
+	for (const [wx, wy, ww, wh] of wins) {
 		ctx.moveTo(wx + ww / 2, wy);
 		ctx.lineTo(wx + ww / 2, wy + wh);
 		ctx.moveTo(wx, wy + wh / 2);
 		ctx.lineTo(wx + ww, wy + wh / 2);
 	}
 	ctx.stroke();
-	// door in the gable end, with a step
+	ctx.fillStyle = mixColor(look.roof, look.ink, 0.15);
+	for (const [wx, wy, ww, wh] of wins) {
+		ctx.fillRect(wx - 1.2, wy, 1, wh);
+		ctx.fillRect(wx + ww + 0.2, wy, 1, wh);
+	}
+	// door, with a step
+	const dx = cx - 1;
 	ctx.fillStyle = look.ink;
-	ctx.fillRect(apex.x - 1.5, base - 5.6, 3, 5.8);
+	ctx.fillRect(dx - 1.5, base - 5.6, 3, 5.8);
 	ctx.fillStyle = mixColor(look.cabin, look.ink, 0.3);
-	ctx.fillRect(apex.x - 2.4, base + 0.1, 4.8, 0.9);
+	ctx.fillRect(dx - 2.4, base + 0.1, 4.8, 0.9);
 	ctx.restore();
 }
 
@@ -956,7 +1211,8 @@ export class Ground {
 	birds = new Birds({
 		perches: TREES.map(([x, h]) => ({ x, y: ridgeY(x) - h * 0.55 })),
 	});
-	balloon = { x: 260, y: 75 };
+	balloon = { x: 260, y: 75, burn: 0, next: 4 };
+	tardis = { phase: 'idle' as 'idle' | 'leave' | 'away' | 'arrive', t: 0 };
 	rail = { s: -40, wait: 0 }; // distance of the locomotive along the rail
 	railSteam: { x: number; y: number; vx: number; vy: number; life: number; max: number }[] = [];
 	railSteamTimer = 0;
@@ -1022,11 +1278,28 @@ export class Ground {
 
 		this.birds.update(dt);
 
+		const td = this.tardis;
+		if (td.phase !== 'idle') {
+			td.t += dt;
+			const next = { leave: 'away', away: 'arrive', arrive: 'idle' } as const;
+			if (td.t >= TRIP[td.phase]) {
+				td.t = 0;
+				td.phase = next[td.phase];
+			}
+		}
+
 		// balloon drifts with the wind and bobs
 		const bl = this.balloon;
 		bl.x += (4 + 6 * this.wind) * dt;
 		bl.y = 75 + Math.sin(t * 0.4) * 10 + Math.sin(t * 0.17) * 6;
 		if (bl.x > WORLD_W + 60) bl.x = -60;
+		// the burner roars now and then, in short bursts
+		bl.burn = Math.max(0, bl.burn - dt);
+		bl.next -= dt;
+		if (bl.next <= 0) {
+			bl.burn = rand(0.8, 1.6);
+			bl.next = rand(6, 14);
+		}
 
 		for (const c of this.clouds) {
 			c.x += c.speed * this.wind * dt;
@@ -1056,6 +1329,21 @@ export class Ground {
 		}
 	}
 
+	/** set the box off on a trip, if it's home; true if it went */
+	travel() {
+		if (this.tardis.phase !== 'idle') return false;
+		this.tardis.phase = 'leave';
+		this.tardis.t = 0;
+		return true;
+	}
+
+	/** is (x, y), in the ground's units, on the box (while it's home)? */
+	hitTardis(x: number, y: number) {
+		if (this.tardis.phase !== 'idle') return false;
+		const base = ridgeY(TARDIS.x) + 1;
+		return Math.abs(x - TARDIS.x) < TARDIS.w * 0.5 + 4 && y > base - TARDIS.h - 6 && y < base + 2;
+	}
+
 	/** shift(i) moves distant range i vertically, for depth on scroll */
 	draw(ctx: CanvasRenderingContext2D, shift: (i: number) => number) {
 		const t = this.t;
@@ -1080,6 +1368,7 @@ export class Ground {
 
 		drawRidge(ctx);
 		drawFog(ctx, 3, t);
+		drawTardis(ctx, this.tardis, t);
 		drawCabin(ctx, t);
 		drawTrees(ctx, t, this.wind);
 
@@ -1431,132 +1720,285 @@ export class Ground {
 		ctx.globalAlpha = 1;
 	}
 
+	/**
+	 * A hot air balloon, painted flat: a teardrop envelope of cream and
+	 * coloured gores, a hard-edged crescent of shade on the side away from the
+	 * light, and a wicker basket on its rigging. Now and then the burner fires
+	 * and the envelope glows.
+	 */
 	drawBalloon(ctx: CanvasRenderingContext2D, t: number) {
-		const { x, y } = this.balloon;
-		const sway = Math.sin(t * 0.9) * 0.05;
+		const { x, y, burn } = this.balloon;
+		const sway = Math.sin(t * 0.9) * 0.04;
+		const air = look.range(1, 0.3);
+		const body = mixColor(look.balloon, air, 0.12);
+		const stripe = mixColor(mixColor(look.balloon, '#fbf3e4', 0.7), air, 0.12);
+		const dark = darkness();
+		// half-width of the envelope at height y: a round crown that tapers to the mouth
+		const TOP = -17;
+		const MOUTH = 19;
+		const hw = (y: number) =>
+			y <= 0 ? 16.5 * Math.sqrt(Math.max(0, 1 - (y / TOP) ** 2)) : 4 + 12.5 * Math.pow(Math.cos((Math.PI / 2) * (y / MOUTH)), 1.15);
+		const ys: number[] = [];
+		for (let i = 0; i <= 28; i++) ys.push(TOP + (MOUTH - TOP) * (1 - Math.cos((Math.PI * i) / 28)) / 2);
+
 		ctx.save();
 		ctx.translate(x, y);
 		ctx.rotate(sway);
-		ctx.fillStyle = look.balloon;
-		ctx.strokeStyle = look.balloon;
-		ctx.lineWidth = 0.9;
-		// envelope
+		ctx.lineCap = 'round';
+		ctx.lineJoin = 'round';
+
+		// rigging: four lines from the mouth down to the basket
+		ctx.strokeStyle = mixColor(look.ink, air, 0.45);
+		ctx.lineWidth = 0.45;
 		ctx.beginPath();
-		ctx.arc(0, 0, 15, Math.PI * 0.8, Math.PI * 0.2);
-		ctx.quadraticCurveTo(10, 13, 4, 19);
-		ctx.lineTo(-4, 19);
-		ctx.quadraticCurveTo(-10, 13, -15 * Math.cos(Math.PI * 0.2), 15 * Math.sin(Math.PI * 0.2));
-		ctx.fill();
-		// gores
-		ctx.strokeStyle = look.ink;
-		ctx.lineWidth = 1;
-		for (const k of [-0.45, 0.45]) {
-			ctx.beginPath();
-			ctx.moveTo(0, -15);
-			ctx.quadraticCurveTo(k * 22, 2, k * 8, 19);
-			ctx.stroke();
+		for (const [a, b] of [[-4, -3.2], [-1.4, -1.2], [1.4, 1.2], [4, 3.2]]) {
+			ctx.moveTo(a, MOUTH + 1.4);
+			ctx.lineTo(b, 26.5);
 		}
-		// ropes + basket
-		ctx.strokeStyle = look.balloon;
-		ctx.lineWidth = 0.7;
-		ctx.beginPath();
-		ctx.moveTo(-4, 19);
-		ctx.lineTo(-3, 26);
-		ctx.moveTo(4, 19);
-		ctx.lineTo(3, 26);
 		ctx.stroke();
-		ctx.fillRect(-3.5, 26, 7, 5);
+
+		// envelope
+		const outline = new Path2D();
+		ys.forEach((yy, i) => (i ? outline.lineTo(hw(yy), yy) : outline.moveTo(hw(yy), yy)));
+		for (let i = ys.length - 1; i >= 0; i--) outline.lineTo(-hw(ys[i]), ys[i]);
+		outline.closePath();
+		ctx.fillStyle = body;
+		ctx.fill(outline);
+		ctx.save();
+		ctx.clip(outline);
+		// gores: every other one cream
+		const N = 12;
+		const spin = 0.13;
+		ctx.fillStyle = stripe;
+		for (let k = 0; k < N; k += 2) {
+			const p0 = spin + (k * Math.PI * 2) / N;
+			const p1 = p0 + (Math.PI * 2) / N;
+			if (Math.cos((p0 + p1) / 2) < -0.2) continue; // round the back
+			const a0 = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, Math.atan2(Math.sin(p0), Math.max(0, Math.cos(p0)))));
+			const a1 = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, Math.atan2(Math.sin(p1), Math.max(0, Math.cos(p1)))));
+			ctx.beginPath();
+			ys.forEach((yy, i) => (i ? ctx.lineTo(Math.sin(a0) * hw(yy), yy) : ctx.moveTo(Math.sin(a0) * hw(yy), yy)));
+			for (let i = ys.length - 1; i >= 0; i--) ctx.lineTo(Math.sin(a1) * hw(ys[i]), ys[i]);
+			ctx.closePath();
+			ctx.fill();
+		}
+		// seams between the gores, faint
+		ctx.strokeStyle = withAlpha(look.shadow, 0.35 * (1 - dark * 0.6));
+		ctx.lineWidth = 0.35;
+		ctx.beginPath();
+		for (let k = 0; k < N; k++) {
+			const p = spin + (k * Math.PI * 2) / N;
+			if (Math.cos(p) <= 0) continue;
+			ys.forEach((yy, i) => (i ? ctx.lineTo(Math.sin(p) * hw(yy), yy) : ctx.moveTo(Math.sin(p) * hw(yy), yy)));
+		}
+		ctx.stroke();
+		// shade: everything outside the envelope's outline nudged towards the
+		// light, a flat crescent down the far side
+		const d = away();
+		const shifted = new Path2D();
+		shifted.rect(-30, TOP - 10, 60, MOUTH - TOP + 30);
+		shifted.addPath(outline, new DOMMatrix().translate(-d * 4.5, -3.5));
+		ctx.fillStyle = look.shadow;
+		ctx.fill(shifted, 'evenodd');
+		if (dark < 0.5) ctx.fill(shifted, 'evenodd'); // the night's shadow is deep enough once
+		// and a small flat glint near the top on the lit side
+		ctx.fillStyle = withAlpha('#fff8ea', 0.35 * (1 - dark * 0.7));
+		ctx.beginPath();
+		ctx.ellipse(-d * 7.5, -9, 1.6, 3.2, d * 0.5, 0, TAU);
+		ctx.fill();
+		// the burner's glow, lighting it from inside
+		const glow = Math.min(1, burn * 3) * (0.35 + dark * 0.55);
+		if (glow > 0.01) {
+			const g = ctx.createRadialGradient(0, MOUTH, 1, 0, 6, 22);
+			g.addColorStop(0, `rgba(255,190,110,${glow})`);
+			g.addColorStop(1, 'rgba(255,170,90,0)');
+			ctx.fillStyle = g;
+			ctx.fillRect(-20, TOP - 2, 40, MOUTH - TOP + 4);
+		}
+		ctx.restore();
+		// the skirt round the mouth
+		ctx.fillStyle = mixColor(body, look.shadow, 0.45);
+		ctx.beginPath();
+		ctx.moveTo(-4.2, MOUTH - 0.5);
+		ctx.lineTo(4.2, MOUTH - 0.5);
+		ctx.lineTo(3.4, MOUTH + 1.6);
+		ctx.lineTo(-3.4, MOUTH + 1.6);
+		ctx.closePath();
+		ctx.fill();
+
+		// burner flame
+		if (burn > 0) {
+			const f = 2.2 + Math.sin(t * 40) * 0.6 + Math.sin(t * 23) * 0.4;
+			ctx.fillStyle = 'rgba(255,214,140,0.9)';
+			ctx.beginPath();
+			ctx.moveTo(-1, MOUTH + 3.2);
+			ctx.quadraticCurveTo(0, MOUTH + 1 - f, 1, MOUTH + 3.2);
+			ctx.fill();
+		}
+
+		// basket: wicker, a darker rim, the weave, and its side in shadow
+		const wicker = mixColor(mixColor('#a8754a', look.figure, 0.25 + dark * 0.5), air, 0.15);
+		ctx.fillStyle = wicker;
+		ctx.beginPath();
+		ctx.moveTo(-3.6, 26.5);
+		ctx.lineTo(3.6, 26.5);
+		ctx.lineTo(3.1, 31.5);
+		ctx.quadraticCurveTo(0, 32.1, -3.1, 31.5);
+		ctx.closePath();
+		ctx.fill();
+		ctx.save();
+		ctx.clip();
+		ctx.fillStyle = withAlpha(look.shadow, 0.6);
+		ctx.fillRect(d > 0 ? 0.8 : -4, 26, 3.2, 7);
+		ctx.strokeStyle = withAlpha(look.shadow, 0.5);
+		ctx.lineWidth = 0.3;
+		ctx.beginPath();
+		for (const wy of [28.2, 29.9]) {
+			ctx.moveTo(-4, wy);
+			ctx.lineTo(4, wy);
+		}
+		ctx.stroke();
+		ctx.restore();
+		ctx.fillStyle = mixColor(wicker, look.shadow, 0.5);
+		ctx.fillRect(-3.9, 26, 7.8, 1.1);
 		ctx.restore();
 	}
 
 	drawKite(ctx: CanvasRenderingContext2D, t: number) {
-		// a couple on the hill, holding hands; she flies the kite
-		const gx = 866; // her
+		// the two of us on the hill, seen from behind, looking out over the
+		// valley: her on the left, him on the right with an arm round her
+		// shoulders, flying the kite with the other hand
+		const gx = 858; // her
 		const gy = ridgeY(gx) + 0.5;
-		const mx = 858.5; // him, a little taller, to her left
+		const mx = 865; // him
 		const my = ridgeY(mx) + 0.5;
-		const tug = Math.sin(t * 1.7) * 0.4; // the string tugs her hand
-		const hand = { x: (gx + mx) / 2 + 0.3, y: Math.max(gy, my) - 6.6 }; // joined hands
-		const kiteHand = { x: gx + 3.8, y: gy - 13.4 + tug };
+		const tug = Math.sin(t * 1.7) * 0.4; // the string tugs his hand
+		const kiteHand = { x: mx + 4.6, y: my - 14.2 + tug };
 		groundShadow(ctx, (gx + mx) / 2, Math.max(gy, my), 7);
-		// a soft silhouette: the figure colour lifted towards the slope behind
-		// them, as if seen through a little air, with just a hint of colour in
-		// their clothes by day
+		// their own colours, but quiet: softened by the air between, and going
+		// to silhouette as it gets dark, so they sit in the scene
+		const dark = darkness();
 		const ink = mixColor(look.figure, look.range(1, 0.1), 0.35);
-		const tint = 0.1 * (1 - darkness());
-		const shirt = mixColor(ink, look.cabin, tint);
-		const dress = mixColor(ink, look.balloon, tint * 1.4);
-		ctx.fillStyle = ink;
-		ctx.strokeStyle = ink;
+		const col = (c: string) => mixColor(mixColor(c, look.range(1, 0.1), 0.3), ink, Math.min(1, dark * 0.85));
+		const parka = col('#56653f');
+		const collar = col('#a89e84');
+		const trousers = col('#2f2824');
+		const herHair = col('#2b1f1b');
+		const jacket = col('#2c3753');
+		const jeans = col('#323b52');
+		const hisHair = col('#b89562');
+		const skin = col('#d6a588');
+		const side = away();
 		ctx.lineCap = 'round';
 		ctx.lineJoin = 'round';
-
-		// a person: legs, tapered torso, round head. Arms are drawn by the caller.
-		const person = (x: number, y: number, h: number, shoulders: number, top: string) => {
-			const hip = y - h * 0.42;
-			const neck = y - h * 0.8;
-			ctx.lineWidth = h * 0.085;
-			ctx.beginPath(); // legs, slightly apart
-			ctx.moveTo(x - shoulders * 0.18, hip);
-			ctx.lineTo(x - shoulders * 0.26, y);
-			ctx.moveTo(x + shoulders * 0.18, hip);
-			ctx.lineTo(x + shoulders * 0.26, y);
-			ctx.stroke();
-			ctx.fillStyle = top;
-			ctx.beginPath(); // torso: shoulders taper to the waist
-			ctx.moveTo(x - shoulders / 2, neck + 0.6);
-			ctx.quadraticCurveTo(x - shoulders / 2, neck, x - shoulders / 2 + 0.6, neck);
-			ctx.lineTo(x + shoulders / 2 - 0.6, neck);
-			ctx.quadraticCurveTo(x + shoulders / 2, neck, x + shoulders / 2, neck + 0.6);
-			ctx.lineTo(x + shoulders * 0.36, hip + 0.6);
-			ctx.lineTo(x - shoulders * 0.36, hip + 0.6);
-			ctx.closePath();
-			ctx.fill();
-			ctx.fillStyle = ink;
-			ctx.beginPath(); // head
-			ctx.arc(x, y - h * 0.9, h * 0.125, 0, Math.PI * 2);
-			ctx.fill();
-			return { neck, headY: y - h * 0.9, headR: h * 0.125 };
+		/** a flat sliver of shade down the side of a shape away from the light */
+		const shadeSide = (c: string, x0: number, x1: number, y0: number, y1: number) => {
+			ctx.fillStyle = shadeOf(c, 1.3);
+			const w = (x1 - x0) * 0.28;
+			ctx.fillRect(side > 0 ? x1 - w : x0, y0, w, y1 - y0);
 		};
 
-		// him: a little taller and broader, short hair
-		const him = person(mx, my, 17, 5, shirt);
+		// her: a parka to mid-thigh, dark trousers, shoulder-length dark hair
+		const hH = 15.2;
+		const hSh = gy - hH * 0.78; // shoulders
+		const hHem = gy - hH * 0.33;
+		ctx.fillStyle = trousers;
+		ctx.fillRect(gx - 1.7, hHem - 0.5, 1.4, gy - hHem + 0.5);
+		ctx.fillRect(gx + 0.3, hHem - 0.5, 1.4, gy - hHem + 0.5);
+		ctx.fillStyle = parka;
 		ctx.beginPath();
-		ctx.arc(mx, him.headY - 0.2, him.headR + 0.35, Math.PI * 1.05, Math.PI * 1.95);
+		ctx.moveTo(gx - 2.2, hSh + 0.9);
+		ctx.quadraticCurveTo(gx - 2.3, hSh, gx - 1.2, hSh);
+		ctx.lineTo(gx + 1.2, hSh);
+		ctx.quadraticCurveTo(gx + 2.3, hSh, gx + 2.2, hSh + 0.9);
+		ctx.lineTo(gx + 2.6, hHem);
+		ctx.lineTo(gx - 2.6, hHem);
+		ctx.closePath();
 		ctx.fill();
-		// her: slimmer, ponytail blowing downwind
-		const her = person(gx, gy, 15.5, 4.2, dress);
-		const sway = Math.sin(t * 2.1) * 0.5 * this.wind;
-		// her skirt flares from the waist and flutters downwind
-		const waist = gy - 15.5 * 0.45;
-		const flut = Math.sin(t * 3.1) * 0.6 + this.wind * 1.2;
-		ctx.fillStyle = dress;
+		shadeSide(parka, gx - 2.6, gx + 2.6, hSh + 0.6, hHem);
+		// her left arm hangs; the right one goes round his back
+		ctx.strokeStyle = parka;
+		ctx.lineWidth = 1.3;
 		ctx.beginPath();
-		ctx.moveTo(gx - 1.6, waist);
-		ctx.lineTo(gx + 1.6, waist);
-		ctx.quadraticCurveTo(gx + 3.2 + flut * 0.5, waist + 3, gx + 3.6 + flut, gy - 2.6);
-		ctx.quadraticCurveTo(gx, gy - 1.8 + flut * 0.2, gx - 3.4 + flut * 0.4, gy - 2.8);
-		ctx.quadraticCurveTo(gx - 3, waist + 3, gx - 1.6, waist);
+		ctx.moveTo(gx - 2, hSh + 1);
+		ctx.lineTo(gx - 2.7, gy - hH * 0.42);
+		ctx.stroke();
+		// the hood's fleece collar
+		ctx.fillStyle = collar;
+		ctx.beginPath();
+		ctx.ellipse(gx, hSh + 0.2, 1.7, 0.7, 0, 0, TAU);
 		ctx.fill();
-		ctx.fillStyle = ink;
+		// hair: a round head, falling to the shoulders, wavy, lifted by the wind
+		const blow = Math.sin(t * 2.1) * 0.4 + this.wind * 0.6;
+		const hr = hH * 0.125;
+		const hy = gy - hH * 0.89;
+		ctx.fillStyle = herHair;
 		ctx.beginPath();
-		ctx.arc(gx, her.headY - 0.2, her.headR + 0.35, Math.PI * 1.05, Math.PI * 1.95);
-		ctx.moveTo(gx + 1.2, her.headY - 1.4);
-		ctx.quadraticCurveTo(gx + 4 + sway, her.headY - 1.8, gx + 5 + sway, her.headY + 1.2 + sway * 0.4);
-		ctx.quadraticCurveTo(gx + 3.2 + sway * 0.5, her.headY + 0.2, gx + 1.6, her.headY + 0.4);
+		ctx.arc(gx, hy, hr + 0.2, Math.PI, 0);
+		ctx.quadraticCurveTo(gx + hr + 0.8 + blow * 0.4, hy + hr, gx + hr + 0.9 + blow, hSh + 0.9);
+		ctx.quadraticCurveTo(gx + 0.6, hSh + 0.2, gx, hSh + 1.1);
+		ctx.quadraticCurveTo(gx - 0.8, hSh + 0.3, gx - hr - 0.7 + blow * 0.3, hSh + 0.8);
+		ctx.quadraticCurveTo(gx - hr - 0.6, hy + hr, gx - hr - 0.2, hy);
 		ctx.fill();
 
-		// arms: his free arm hangs, their inner hands meet, her other hand flies the kite
-		ctx.lineWidth = 1;
+		// him: taller, a navy jacket to the hips, jeans, short sandy hair
+		const mH = 17;
+		const mSh = my - mH * 0.78;
+		const mHip = my - mH * 0.42;
+		ctx.fillStyle = jeans;
+		ctx.fillRect(mx - 1.9, mHip, 1.6, my - mHip);
+		ctx.fillRect(mx + 0.3, mHip, 1.6, my - mHip);
+		ctx.fillStyle = jacket;
 		ctx.beginPath();
-		ctx.moveTo(mx - 2.3, him.neck + 1);
-		ctx.lineTo(mx - 3, my - 7);
-		ctx.moveTo(mx + 2.3, him.neck + 1);
-		ctx.lineTo(hand.x, hand.y);
-		ctx.lineTo(gx - 1.9, her.neck + 1);
-		ctx.moveTo(gx + 1.9, her.neck + 1);
-		ctx.lineTo(kiteHand.x, kiteHand.y);
+		ctx.moveTo(mx - 2.7, mSh + 1);
+		ctx.quadraticCurveTo(mx - 2.8, mSh, mx - 1.5, mSh);
+		ctx.lineTo(mx + 1.5, mSh);
+		ctx.quadraticCurveTo(mx + 2.8, mSh, mx + 2.7, mSh + 1);
+		ctx.lineTo(mx + 2.6, mHip + 1.3);
+		ctx.lineTo(mx - 2.6, mHip + 1.3);
+		ctx.closePath();
+		ctx.fill();
+		shadeSide(jacket, mx - 2.6, mx + 2.6, mSh + 0.6, mHip + 1.3);
+		// his head: the back of it, mostly hair, a little neck below
+		const mr = mH * 0.12;
+		const my2 = my - mH * 0.89;
+		ctx.fillStyle = skin;
+		ctx.fillRect(mx - 0.7, my2 + mr - 0.6, 1.4, mSh - my2 - mr + 0.9);
+		// ears either side, then the hair over the back of the head, tousled on top
+		ctx.beginPath();
+		ctx.ellipse(mx - mr, my2 + 0.2, 0.45, 0.7, 0, 0, TAU);
+		ctx.ellipse(mx + mr, my2 + 0.2, 0.45, 0.7, 0, 0, TAU);
+		ctx.fill();
+		ctx.fillStyle = hisHair;
+		ctx.beginPath();
+		ctx.arc(mx, my2, mr, 0, TAU);
+		for (const [ox, oy, r] of [[-0.45, -0.75, 0.55], [0.1, -0.95, 0.6], [0.6, -0.7, 0.5]]) {
+			ctx.moveTo(mx + ox * mr + r * mr, my2 + oy * mr);
+			ctx.arc(mx + ox * mr, my2 + oy * mr, r * mr, 0, TAU);
+		}
+		ctx.fill();
+		// the nape, where the hair is cut short
+		ctx.fillStyle = shadeOf(hisHair, 1.2);
+		ctx.fillRect(mx - mr * 0.6, my2 + mr * 0.55, mr * 1.2, 0.5);
+		ctx.fillStyle = jacket; // the jacket's raised collar
+		ctx.fillRect(mx - 1.4, mSh - 0.5, 2.8, 1);
+		// arms: one round her shoulders, the other up, flying the kite
+		ctx.strokeStyle = jacket;
+		ctx.lineWidth = 1.5;
+		ctx.beginPath();
+		ctx.moveTo(mx - 2.3, mSh + 0.9);
+		ctx.quadraticCurveTo(gx + 1, hSh + 0.4, gx - 1.9, hSh + 0.6);
+		ctx.moveTo(mx + 2.3, mSh + 0.9);
+		ctx.lineTo(kiteHand.x, kiteHand.y + 0.6);
 		ctx.stroke();
+		ctx.fillStyle = skin;
+		ctx.beginPath();
+		ctx.arc(gx - 2.1, hSh + 0.8, 0.55, 0, TAU);
+		ctx.moveTo(kiteHand.x + 0.6, kiteHand.y);
+		ctx.arc(kiteHand.x, kiteHand.y, 0.6, 0, TAU);
+		ctx.fill();
+		ctx.fillStyle = ink;
+		ctx.strokeStyle = ink;
 
 		// kite rides the wind
 		const kx = gx + 66 + this.wind * 30 + Math.sin(t * 1.3) * 6;
@@ -1632,14 +2074,36 @@ function drawSheep(ctx: CanvasRenderingContext2D, s: Sheep, t: number, i: number
 	}
 	// woolly body: one path of overlapping puffs, settling wider when lying
 	const spread = 1 + r * 0.1;
-	ctx.beginPath();
-	for (const [ox, oy, rr] of [[-3.6, 0.4, 2.8], [-1.6, -1.6, 3], [1.4, -1.8, 3], [3.8, 0.2, 2.7], [0, 1, 3.1], [-0.2, -0.4, 3.2]] as const) {
-		ctx.moveTo(s.x + ox * spread + rr, y + oy);
-		ctx.arc(s.x + ox * spread, y + oy, rr, 0, Math.PI * 2);
-	}
+	// painted flat: the fleece in its shade tone, then the lit wool over it,
+	// shifted up towards the light, so a rim of shade is left underneath
+	const puffs = [[-3.6, 0.4, 2.8], [-1.6, -1.6, 3], [1.4, -1.8, 3], [3.8, 0.2, 2.7], [0, 1, 3.1], [-0.2, -0.4, 3.2]] as const;
+	const fleece = (shrink: number, dx: number, dy: number) => {
+		const p = new Path2D();
+		for (const [ox, oy, rr] of puffs) {
+			p.moveTo(s.x + ox * spread + dx + rr * shrink, y + oy + dy);
+			p.arc(s.x + ox * spread + dx, y + oy + dy, rr * shrink, 0, TAU);
+		}
+		return p;
+	};
+	const body = fleece(1, 0, 0);
+	ctx.fillStyle = shadeOf(look.sheep, 1.2);
+	ctx.fill(body);
+	ctx.save();
+	ctx.clip(body);
 	ctx.fillStyle = look.sheep;
-	ctx.fill();
-	shadeVolume(ctx, s.x, y - 0.5, 4.5, 0.25);
+	ctx.fill(fleece(0.88, -away() * 0.5, -0.8));
+	// curls in the wool: little arcs in the shade tone
+	ctx.strokeStyle = shadeOf(look.sheep, 0.9);
+	ctx.lineWidth = 0.35;
+	ctx.beginPath();
+	puffs.forEach(([ox, oy, rr], k) => {
+		const px = s.x + ox * spread + (hash(k, i) - 0.5) * rr;
+		const py = y + oy + (hash(i, k) - 0.3) * rr * 0.6;
+		ctx.moveTo(px + 0.9, py);
+		ctx.arc(px, py, 0.9, 0, Math.PI * 1.1);
+	});
+	ctx.stroke();
+	ctx.restore();
 	// head: up when walking, lowered to the grass when grazing, and when
 	// asleep resting on the ground, tucked in beside the body
 	const graze = s.state === 'graze' ? 1 - r : 0;
