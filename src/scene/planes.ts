@@ -1,6 +1,6 @@
 // Planes layer (altitude ~410–1100): towering Ghibli-style cumulus, a blimp and
 // a paraglider riding thermals.
-import { WORLD_W, clamp, lerp, look, mixColor, mixRgb, parallax, rand, withAlpha, type Look, type View } from './shared';
+import { CREAM, INK, WORLD_W, clamp, lerp, look, mixColor, mixRgb, parallax, rand, withAlpha, type Look, type Poke, type View } from './shared';
 
 /** the sky's colour at an altitude, from the look's gradient */
 function skyAt(alt: number) {
@@ -15,6 +15,8 @@ function skyAt(alt: number) {
 }
 
 const ANCHOR = 760; // camera altitude at which this band sits as authored
+const BOOST = 4.5; // seconds the zeppelin surges when poked
+const LOOP = 2.6; // seconds the glider's loop-the-loop takes
 
 
 // ---------- clouds ----------
@@ -381,6 +383,178 @@ function wispPath(ctx: CanvasRenderingContext2D, x: number, alt: number, w: numb
 	ctx.roundRect(x - w * 0.15, -alt + 4, w * 0.55, 2.4, 1.2);
 }
 
+/**
+ * Is the point (lx, ly), in the cloud's own coordinates (base centre at 0, 0),
+ * on the cloud? Inside its outline, or within `pad` plus the bumps of its edge.
+ * `strict` drops the margin, for "is this cloud in front of that?".
+ */
+function onCloud(c: Cumulus, lx: number, ly: number, pad: number, strict = false) {
+	const { x0, y0, x1, y1 } = c.box;
+	if (lx < x0 - pad || lx > x1 + pad || ly < y0 - pad || ly > y1 + pad) return false;
+	const e = c.edge;
+	// the outline (closed along the flat base when there's no belly)
+	let n = 0;
+	for (let i = 0, j = e.length - 1; i < e.length; j = i++) {
+		const yi = c.belly ? e[i].y : Math.min(0, e[i].y);
+		const yj = c.belly ? e[j].y : Math.min(0, e[j].y);
+		if (yi > ly !== yj > ly && lx < ((e[j].x - e[i].x) * (ly - yi)) / (yj - yi) + e[i].x) n++;
+	}
+	if (n % 2 === 1) return true;
+	if (strict) return false;
+	for (const p of e) {
+		const m = pad + p.p * 0.5 * p.w;
+		if ((p.x - lx) ** 2 + (p.y - ly) ** 2 < m * m) return true;
+	}
+	return false;
+}
+
+const easeInOut = (u: number) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(u, 0, 1));
+
+/** what fell out of the improbable cloud: a sperm whale, and a bowl of petunias */
+type Faller = { kind: 'whale' | 'petunias'; x: number; alt: number; vx: number; va: number; age: number };
+const FALL_FADE: [number, number] = [470, 400]; // altitudes over which they fade, as they near the mountains
+
+/** a sperm whale side-on, facing +x, about 44 long, centred on the origin */
+function paintWhale(ctx: CanvasRenderingContext2D, dark: number, air: string) {
+	const tone = (c: string, night: string) => mixColor(mixColor(c, night, dark * 0.55), air, 0.12);
+	const body = new Path2D();
+	body.moveTo(17, -6);
+	body.quadraticCurveTo(21, -6, 21, -2);
+	body.lineTo(21, 2);
+	body.quadraticCurveTo(21, 5.5, 16, 5.6);
+	body.quadraticCurveTo(6, 7, -4, 5.6);
+	body.quadraticCurveTo(-12, 4.4, -18, 1.4);
+	// the flukes, a fork at the end of the tail stock
+	body.lineTo(-22.5, 4.6);
+	body.quadraticCurveTo(-24.5, 5.2, -24.5, 3.6);
+	body.lineTo(-21.6, 0);
+	body.lineTo(-24.5, -3.6);
+	body.quadraticCurveTo(-24.5, -5.2, -22.5, -4.6);
+	body.lineTo(-18, -1.4);
+	body.quadraticCurveTo(-10, -5, -1, -6.4);
+	body.quadraticCurveTo(8, -7, 17, -6);
+	body.closePath();
+	ctx.fillStyle = tone('#6d8197', '#2c3550');
+	ctx.fill(body);
+	ctx.save();
+	ctx.clip(body);
+	// pale belly and throat
+	ctx.fillStyle = tone('#c9d4dc', '#5d6782');
+	ctx.beginPath();
+	ctx.moveTo(22, 3);
+	ctx.quadraticCurveTo(4, 2.6, -16, 4.6);
+	ctx.lineTo(-16, 9);
+	ctx.lineTo(22, 9);
+	ctx.closePath();
+	ctx.fill();
+	// a band of light along the back
+	ctx.fillStyle = tone('#8fa2b6', '#3c4766');
+	ctx.beginPath();
+	ctx.moveTo(-14, -5);
+	ctx.quadraticCurveTo(4, -8.6, 19, -7);
+	ctx.lineTo(19, -4.6);
+	ctx.quadraticCurveTo(4, -6, -14, -2.6);
+	ctx.closePath();
+	ctx.fill();
+	ctx.restore();
+	// jaw line and flipper
+	ctx.strokeStyle = tone('#4b5b70', '#1e2540');
+	ctx.lineWidth = 0.6;
+	ctx.lineCap = 'round';
+	ctx.beginPath();
+	ctx.moveTo(19.5, 3.4);
+	ctx.quadraticCurveTo(13, 4.4, 7, 4);
+	ctx.stroke();
+	ctx.fillStyle = tone('#5a6c82', '#243048');
+	ctx.beginPath();
+	ctx.ellipse(5, 6.2, 3.4, 1.2, 0.5, 0, Math.PI * 2);
+	ctx.fill();
+	// a small, very surprised eye, eyebrow raised
+	ctx.fillStyle = '#f4efe4';
+	ctx.beginPath();
+	ctx.arc(13, -0.6, 1.35, 0, Math.PI * 2);
+	ctx.fill();
+	ctx.fillStyle = INK;
+	ctx.beginPath();
+	ctx.arc(13.3, -0.7, 0.6, 0, Math.PI * 2);
+	ctx.fill();
+	ctx.beginPath();
+	ctx.arc(13, -0.6, 2.6, -2.3, -1.1);
+	ctx.stroke();
+}
+
+/** how much bigger than drawn the whale falls: it should dwarf the pot */
+const WHALE_SCALE = 2.1;
+
+/**
+ * A thought bubble, flat: a cream rounded pill with the words
+ * in italic ink, and two small dots trailing down to (x, y)'s left, where the
+ * thinker is. (x, y) is the bubble's bottom left corner.
+ */
+function drawThought(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, dark: number) {
+	const paper = mixColor(CREAM, '#c9cfe0', dark * 0.5);
+	const ink = mixColor('#3a3430', '#1d2238', dark);
+	ctx.font = 'italic 500 10px Satoshi, system-ui, sans-serif';
+	ctx.textBaseline = 'middle';
+	const w = ctx.measureText(text).width + 18;
+	const h = 18;
+	ctx.fillStyle = paper;
+	ctx.beginPath();
+	ctx.roundRect(x, y - h, w, h, h / 2);
+	// thinking dots, getting smaller towards the pot
+	ctx.moveTo(x + 4 + 2.4, y + 3.2);
+	ctx.arc(x + 4, y + 3.2, 2.4, 0, Math.PI * 2);
+	ctx.moveTo(x - 0.5 + 1.4, y + 8);
+	ctx.arc(x - 0.5, y + 8, 1.4, 0, Math.PI * 2);
+	ctx.fill();
+	ctx.fillStyle = ink;
+	ctx.fillText(text, x + 9, y - h / 2 + 0.5);
+}
+
+/** a bowl of petunias in a little terracotta pot, about 14 wide, standing on the origin */
+function paintPetunias(ctx: CanvasRenderingContext2D, dark: number, air: string) {
+	const tone = (c: string, night: string) => mixColor(mixColor(c, night, dark * 0.5), air, 0.1);
+	// leaves
+	ctx.fillStyle = tone('#5d8a4a', '#24402e');
+	for (const [x, y, rx, ry, a] of [[-5, -11, 4, 2, -0.5], [5, -11, 4, 2, 0.5], [0, -13, 3.6, 2.4, 0], [-2.5, -15, 2.6, 1.8, -0.3], [3, -15.5, 2.6, 1.8, 0.4]]) {
+		ctx.beginPath();
+		ctx.ellipse(x, y, rx, ry, a, 0, Math.PI * 2);
+		ctx.fill();
+	}
+	// flowers: a few round blooms with pale hearts
+	for (const [x, y, c] of [[-4.5, -14, '#e58bb6'], [1, -17, '#9c6fc6'], [5, -13.5, '#d8609e'], [-1, -12, '#b57fd4']] as const) {
+		ctx.fillStyle = tone(c, '#4a3a66');
+		ctx.beginPath();
+		ctx.arc(x, y, 1.9, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.fillStyle = tone('#f6e6c8', '#6a6070');
+		ctx.beginPath();
+		ctx.arc(x, y, 0.55, 0, Math.PI * 2);
+		ctx.fill();
+	}
+	// the pot, its shaded side, and a rim
+	ctx.fillStyle = tone('#c4683f', '#4a2e30');
+	ctx.beginPath();
+	ctx.moveTo(-6, -9);
+	ctx.lineTo(6, -9);
+	ctx.lineTo(4.6, 0);
+	ctx.lineTo(-4.6, 0);
+	ctx.closePath();
+	ctx.fill();
+	ctx.fillStyle = tone('#a2522f', '#3a2228');
+	ctx.beginPath();
+	ctx.moveTo(2.6, -9);
+	ctx.lineTo(6, -9);
+	ctx.lineTo(4.6, 0);
+	ctx.lineTo(1.8, 0);
+	ctx.closePath();
+	ctx.fill();
+	ctx.fillStyle = tone('#d67e52', '#5a3836');
+	ctx.beginPath();
+	ctx.roundRect(-7, -10.6, 14, 2.6, 0.8);
+	ctx.fill();
+}
+
 export class Planes {
 	t = 0;
 	// back to front: a low distant bank in the valley; then, in front of the
@@ -419,8 +593,11 @@ export class Planes {
 	].map(([x, alt, w, h, seed]) => ({ x, alt, w, h, seed }));
 	wisps = [[520, 980, 150], [940, 900, 110], [300, 1060, 90], [1180, 1030, 130]].map(([x, alt, w]) => ({ x, alt, w }));
 
-	blimp = { x: 200, alt: 1010 };
-	glider = { a: 0, cx: 330, base: 700 };
+	blimp = { x: 200, alt: 1010, prop: 0, boost: -1 };
+	glider = { a: 0, cx: 330, base: 700, loop: -1, dir: 1 };
+	/** the small cloudlet high up, from which improbable things fall */
+	cloudlet = this.mid.clouds[4];
+	fallers: Faller[] = [];
 
 	update(dt: number) {
 		this.t += dt;
@@ -441,10 +618,116 @@ export class Planes {
 			if (w.x - w.w / 2 > WORLD_W + 20) w.x = -20 - w.w / 2;
 		}
 
-		this.blimp.x += 9 * dt;
-		if (this.blimp.x > WORLD_W + 120) this.blimp.x = -120;
+		// the zeppelin cruises; poked, its engine spins up and it surges ahead for a few seconds
+		const b = this.blimp;
+		if (b.boost >= 0) {
+			b.boost += dt;
+			if (b.boost > BOOST) b.boost = -1;
+		}
+		const surge = this.surge();
+		b.x += (9 + 34 * surge) * dt;
+		b.prop += (9 + 26 * surge) * dt;
+		if (b.x > WORLD_W + 120) b.x = -120;
 
-		this.glider.a += dt * 0.22;
+		const g = this.glider;
+		g.a += dt * 0.22;
+		if (g.loop >= 0) {
+			g.loop += dt;
+			if (g.loop > LOOP) g.loop = -1;
+		}
+
+		// the whale and the petunias fall, faster and faster, out of the sky
+		for (const f of this.fallers) {
+			f.age += dt;
+			f.va -= 46 * dt;
+			f.x += f.vx * dt;
+			f.alt += f.va * dt;
+		}
+		this.fallers = this.fallers.filter((f) => f.alt > FALL_FADE[1] - 20);
+	}
+
+	/** how hard the zeppelin is surging, 0 … 1: eases in, holds, eases off */
+	private surge() {
+		const u = this.blimp.boost;
+		if (u < 0) return 0;
+		return easeInOut(u / 0.8) * (1 - easeInOut((u - (BOOST - 1.8)) / 1.8));
+	}
+
+	/** where the zeppelin is drawn (before its layer's shift) */
+	private blimpAt() {
+		return { x: this.blimp.x, y: -this.blimp.alt + Math.sin(this.t * 0.3) * 3 };
+	}
+
+	/** where the glider is, its tilt and how wide its canopy shows; a loop-the-loop rides on its thermal circling */
+	private gliderAt() {
+		const g = this.glider;
+		let x = g.cx + Math.cos(g.a) * 95;
+		let alt = g.base + Math.sin(g.a) * 10 + Math.sin(g.a * 0.13) * 40;
+		let rot = -Math.sin(g.a) * 0.18;
+		let half = 5 + 15 * Math.abs(Math.cos(g.a)); // wide towards/away from us, narrow side-on
+		if (g.loop >= 0) {
+			const u = g.loop / LOOP;
+			const th = Math.PI * 2 * easeInOut(u);
+			const R = 26;
+			x += g.dir * R * Math.sin(th);
+			alt += R * (1 - Math.cos(th));
+			// the canopy points into the loop all the way round
+			rot -= g.dir * th;
+			half = lerp(half, 6, Math.sin(Math.PI * u));
+		}
+		return { x, alt, rot, half };
+	}
+
+	/** what a click at (x, alt), in world units, does here; see Poke in shared.ts */
+	hit(x: number, alt: number, view: View, pad: number): Poke {
+		const midS = this.shift(view, this.mid.depth);
+		// a point in a cloud's own coordinates (drawn at c.x, -c.alt, shifted by its layer)
+		const on = (c: Cumulus, s: number, strict = false) => onCloud(c, x - c.x, c.alt - alt - s, pad, strict);
+		const hidden = (...layers: CloudLayer[]) =>
+			layers.some((l) => {
+				const s = this.shift(view, l.depth);
+				return l.clouds.some((c) => on(c, s, true));
+			});
+
+		// the cloudlet up high comes first: something improbable lives there
+		const cl = this.cloudlet;
+		if (!this.fallers.length && on(cl, midS)) return () => this.dropWhale();
+
+		// the glider, unless a cloud in front hides it
+		const g = this.gliderAt();
+		const gx = g.x + Math.sin(g.rot) * 12;
+		const gy = -g.alt + midS - Math.cos(g.rot) * 12; // the middle of the canopy
+		if (Math.hypot(x - gx, -alt - gy) < 15 + pad && !hidden(this.mid)) {
+			return () => {
+				if (this.glider.loop >= 0) return;
+				this.glider.loop = 0;
+				// loop the way it's flying
+				this.glider.dir = -Math.sin(this.glider.a) >= 0 ? 1 : -1;
+			};
+		}
+
+		// the zeppelin, behind both cloud layers
+		const b = this.blimpAt();
+		const bx = x - b.x;
+		const by = -alt - (b.y + this.shift(view, 0.8));
+		if (bx > -62 - pad && bx < 52 + pad && by > -13 - pad && by < 18 + pad && !hidden(this.mid, this.far)) {
+			return () => {
+				const bl = this.blimp;
+				bl.boost = bl.boost < 0 ? 0 : Math.min(bl.boost, 0.8); // poked again: keep it going
+			};
+		}
+		return null;
+	}
+
+	/** "Oh no, not again." */
+	private dropWhale() {
+		const c = this.cloudlet;
+		const cx = c.x + (c.box.x0 + c.box.x1) / 2;
+		const alt = c.alt - c.belly - 8;
+		this.fallers.push(
+			{ kind: 'whale', x: cx - 22, alt: alt - 14, vx: 1.5, va: 0, age: 0 },
+			{ kind: 'petunias', x: cx + 42, alt: alt + 2, vx: 3, va: 3, age: 0 },
+		);
 	}
 
 	private shift(view: View, depth: number) {
@@ -458,6 +741,38 @@ export class Planes {
 		ctx.restore();
 	}
 
+	/** the whale and the petunias on their way down, fading as they reach the mountains */
+	private drawFallers(ctx: CanvasRenderingContext2D) {
+		if (!this.fallers.length) return;
+		const dark = look.stars ?? 0;
+		for (const f of this.fallers) {
+			const air = skyAt(f.alt);
+			const fade = clamp((f.alt - FALL_FADE[1]) / (FALL_FADE[0] - FALL_FADE[1]), 0, 1);
+			const pop = clamp(f.age / 0.35, 0, 1);
+			ctx.save();
+			ctx.globalAlpha = fade * pop;
+			ctx.translate(f.x, -f.alt);
+			ctx.scale(0.75 + 0.25 * pop, 0.75 + 0.25 * pop);
+			if (f.kind === 'whale') {
+				// tumbling, a little bewildered
+				ctx.rotate(-0.15 + 0.32 * f.age + 0.22 * Math.sin(f.age * 1.7));
+				ctx.scale(WHALE_SCALE, WHALE_SCALE);
+				paintWhale(ctx, dark, air);
+			} else {
+				ctx.rotate(0.13 * Math.sin(f.age * 2.4));
+				paintPetunias(ctx, dark, air);
+				ctx.restore();
+				// a thought, briefly, in a little bubble above the pot
+				const q = clamp((f.age - 0.9) / 0.35, 0, 1) * clamp((4 - f.age) / 0.8, 0, 1);
+				if (q <= 0) continue;
+				ctx.save();
+				ctx.globalAlpha = q * fade;
+				drawThought(ctx, f.x + 4, -f.alt - 24 - 3 * easeInOut(q), 'Oh no, not again.', dark);
+			}
+			ctx.restore();
+		}
+	}
+
 	/** behind the mountains: wisps, blimp, distant clouds, glider */
 	drawBack(ctx: CanvasRenderingContext2D, view: View) {
 		ctx.save();
@@ -467,6 +782,11 @@ export class Planes {
 		for (const w of this.wisps) wispPath(ctx, w.x, w.alt, w.w);
 		ctx.fill();
 		this.drawBlimp(ctx);
+		ctx.restore();
+		// falling from the cloudlet, behind everything else, so the mountains take them
+		ctx.save();
+		ctx.translate(0, this.shift(view, this.mid.depth));
+		this.drawFallers(ctx);
 		ctx.restore();
 		this.clouds(ctx, view, this.far);
 		ctx.save();
@@ -521,9 +841,10 @@ export class Planes {
 	 * turning propeller. Softened towards the sky around it, as it's far off.
 	 */
 	drawBlimp(ctx: CanvasRenderingContext2D) {
-		const { x, alt } = this.blimp;
+		const { alt } = this.blimp;
+		const { x, y } = this.blimpAt();
 		const t = this.t;
-		const y = -alt + Math.sin(t * 0.3) * 3;
+		const surge = this.surge();
 		const dark = look.stars ?? 0;
 		const air = skyAt(alt);
 		const far = (c: string, k = 0.18) => mixColor(c, air, k);
@@ -543,7 +864,7 @@ export class Planes {
 
 		ctx.save();
 		ctx.translate(x, y);
-		ctx.rotate(Math.sin(t * 0.3 + 1) * 0.015);
+		ctx.rotate(Math.sin(t * 0.3 + 1) * 0.015 - surge * 0.03);
 
 		// tail fins, one up and one down: swept back, a rounded tip, and a band of colour
 		for (const dir of [-1, 1]) {
@@ -626,8 +947,13 @@ export class Planes {
 		ctx.fill();
 		const win = dark > 0.3 ? look.window : far('#dfe6ea', 0.15);
 		ctx.fillStyle = win;
-		ctx.globalAlpha = dark > 0.3 ? 0.9 : 0.8;
-		for (let wx = -4; wx < 12; wx += 2.6) ctx.fillRect(wx, H + 2.4, 1.5, 1.4);
+		let i = 0;
+		for (let wx = -4; wx < 12; wx += 2.6, i++) {
+			// surging, the windows blink in a ripple along the gondola
+			const blink = surge > 0.05 && Math.sin(t * 9 - i * 1.3) > 0.2 ? 1 - surge * 0.75 : 1;
+			ctx.globalAlpha = (dark > 0.3 ? 0.9 : 0.8) * blink;
+			ctx.fillRect(wx, H + 2.4, 1.5, 1.4);
+		}
 		ctx.globalAlpha = 1;
 
 		// an engine pod behind the gondola, its propeller a turning blur
@@ -635,25 +961,29 @@ export class Planes {
 		ctx.beginPath();
 		ctx.ellipse(-18, H * 0.9 + 1, 3.2, 1.3, 0, 0, Math.PI * 2);
 		ctx.fill();
-		ctx.fillStyle = withAlpha(metal, 0.45);
+		// spun up, the blur grows into a disc
+		ctx.fillStyle = withAlpha(metal, 0.45 - surge * 0.2);
 		ctx.beginPath();
-		ctx.ellipse(-21.6, H * 0.9 + 1, 0.5, 2.6 * Math.abs(Math.sin(t * 9)) + 0.6, 0, 0, Math.PI * 2);
+		ctx.ellipse(-21.6, H * 0.9 + 1, 0.5 + surge * 0.5, lerp(2.6 * Math.abs(Math.sin(this.blimp.prop)) + 0.6, 5.6, surge), 0, 0, Math.PI * 2);
 		ctx.fill();
+		if (surge > 0.05) {
+			ctx.strokeStyle = withAlpha(metal, 0.5 * surge);
+			ctx.lineWidth = 0.5;
+			ctx.beginPath();
+			const b = Math.sin(this.blimp.prop * 1.7) * 3.6;
+			ctx.moveTo(-21.6, H * 0.9 + 1 - b);
+			ctx.lineTo(-21.6, H * 0.9 + 1 + b);
+			ctx.stroke();
+		}
 		ctx.restore();
 	}
 
 	drawGlider(ctx: CanvasRenderingContext2D) {
-		const g = this.glider;
 		// circling in a thermal: flat ellipse, slowly gaining height
-		const x = g.cx + Math.cos(g.a) * 95;
-		const alt = g.base + Math.sin(g.a) * 10 + Math.sin(g.a * 0.13) * 40;
-		const y = -alt;
-		const facing = Math.abs(Math.cos(g.a)); // 1 = flying towards/away from us
-		const half = 5 + 15 * facing;
-		const bank = -Math.sin(g.a) * 0.18;
+		const { x, alt, rot, half } = this.gliderAt();
 		ctx.save();
-		ctx.translate(x, y);
-		ctx.rotate(bank);
+		ctx.translate(x, -alt);
+		ctx.rotate(rot);
 		ctx.fillStyle = mixRgb(0.7);
 		ctx.strokeStyle = mixRgb(0.7);
 		// canopy: a thick arc, wide when seen from the front, narrow side-on

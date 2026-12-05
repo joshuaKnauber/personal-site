@@ -3,7 +3,7 @@
 // y = GROUND_H is the meadow floor (altitude 0).
 import { Birds } from './birds';
 import { grain } from './planes';
-import { WORLD_W, lerp, look, mixColor, rand, withAlpha } from './shared';
+import { WORLD_W, clamp, lerp, look, mixColor, rand, withAlpha, type Poke } from './shared';
 
 
 // World units: the ridge is 1440 wide and 140 tall, with SKY units of air above it.
@@ -492,7 +492,23 @@ const GRASS = (() => {
 	return out.sort((a, b) => +b.light - +a.light);
 })();
 
-function drawGrass(ctx: CanvasRenderingContext2D, t: number, wind: number) {
+/** a gust: a ring of wind running outward from x along the grass, age in seconds */
+type Gust = { x: number; age: number };
+const GUST = { speed: 170, width: 34, life: 3.2 };
+/** how far a gust pushes the grass at x: outward from where it started, fading as it spreads */
+const gustPush = (gusts: Gust[], x: number) => {
+	let push = 0;
+	for (const g of gusts) {
+		const d = x - g.x;
+		const k = (Math.abs(d) - g.age * GUST.speed) / GUST.width;
+		if (k <= -1 || k >= 1) continue;
+		const c = Math.cos((k * Math.PI) / 2);
+		push += Math.sign(d || 1) * c * c * Math.exp(-g.age * 0.9) * Math.exp(-Math.abs(d) / 600);
+	}
+	return push;
+};
+
+function drawGrass(ctx: CanvasRenderingContext2D, t: number, wind: number, gusts: Gust[] = []) {
 	if (!look.grass) return;
 	const base = MEADOW_BOTTOM + 2;
 	for (const light of [true, false]) {
@@ -500,7 +516,8 @@ function drawGrass(ctx: CanvasRenderingContext2D, t: number, wind: number) {
 		ctx.beginPath();
 		for (const b of GRASS) {
 			if (b.light !== light) continue;
-			const sway = (Math.sin(t * 1.3 + b.x * 0.03 + b.ph * 0.3) * 0.6 + wind * 0.8) * b.h * 0.18;
+			const gust = gusts.length ? gustPush(gusts, b.x) * 0.55 : 0;
+			const sway = (Math.sin(t * 1.3 + b.x * 0.03 + b.ph * 0.3) * 0.6 + wind * 0.8 + gust) * b.h * 0.18 + gust * b.h * 0.12;
 			const tipX = b.x + b.lean + sway;
 			const tipY = base - b.h;
 			const midX = b.x + (b.lean + sway) * 0.35;
@@ -864,19 +881,25 @@ function oakFoliage(x: number, h: number, d: number): Foliage {
 	return f;
 }
 
+/**
+ * how far a shaken tree's top is thrown, as a fraction of its height: a
+ * damped wobble, `age` seconds after it was shaken (Infinity: never)
+ */
+const shakeAt = (age: number) => (age < 3.5 ? Math.sin(age * 13) * Math.exp(-age * 1.7) * 0.14 : 0);
+
 /** a conifer: a short trunk under tiers of drooping branches, painted in dabs */
-function drawConifer(ctx: CanvasRenderingContext2D, x: number, base: number, h: number, t: number, wind: number) {
+function drawConifer(ctx: CanvasRenderingContext2D, x: number, base: number, h: number, t: number, wind: number, shake = 0) {
 	groundShadow(ctx, x, base, h * 0.42);
 	ctx.fillStyle = mixColor(look.trees, look.ink, 0.45);
 	ctx.fillRect(x - h * 0.035, base - h * 0.2, h * 0.07, h * 0.22); // trunk
-	const sway = (Math.sin(t * 1.2 + x * 0.1) * 0.6 + wind) * h * 0.03;
+	const sway = (Math.sin(t * 1.2 + x * 0.1) * 0.6 + wind) * h * 0.03 + shake * h;
 	drawFoliage(ctx, coniferFoliage(x, h, away()), x, base, h, sway);
 }
 
 /** a broad tree: a trunk and a round crown of clumps, painted in dabs */
-function drawOak(ctx: CanvasRenderingContext2D, x: number, base: number, h: number, t: number, wind: number) {
+function drawOak(ctx: CanvasRenderingContext2D, x: number, base: number, h: number, t: number, wind: number, shake = 0) {
 	groundShadow(ctx, x, base, h * 0.6);
-	const sway = (Math.sin(t * 0.9 + 2) * 0.5 + wind) * h * 0.015;
+	const sway = (Math.sin(t * 0.9 + 2) * 0.5 + wind) * h * 0.015 + shake * h * 0.5;
 	const bark = mixColor(look.trees, look.ink, 0.45);
 	ctx.fillStyle = bark;
 	ctx.beginPath(); // trunk, splitting into two limbs
@@ -898,15 +921,41 @@ function drawOak(ctx: CanvasRenderingContext2D, x: number, base: number, h: numb
 	drawFoliage(ctx, oakFoliage(x, h, d), x, base, h, sway * 2);
 }
 
-function drawTrees(ctx: CanvasRenderingContext2D, t: number, wind: number) {
-	for (const [x, h] of TREES) drawConifer(ctx, x, ridgeY(x) + 2, h, t, wind);
+type Shake = (x: number) => number;
+function drawTrees(ctx: CanvasRenderingContext2D, t: number, wind: number, shake: Shake) {
+	for (const [x, h] of TREES) drawConifer(ctx, x, ridgeY(x) + 2, h, t, wind, shake(x));
 }
 
 /** the big trees standing on the knolls, in front of everything on the crest */
-function drawNearTrees(ctx: CanvasRenderingContext2D, t: number, wind: number) {
-	drawOak(ctx, OAK[0], knollY(KNOLLS[0], OAK[0]) + 3, OAK[1], t, wind);
-	for (const [k, x, h] of NEAR_TREES) drawConifer(ctx, x, knollY(KNOLLS[k], x) + 3, h, t, wind);
+function drawNearTrees(ctx: CanvasRenderingContext2D, t: number, wind: number, shake: Shake) {
+	drawOak(ctx, OAK[0], knollY(KNOLLS[0], OAK[0]) + 3, OAK[1], t, wind, shake(OAK[0]));
+	for (const [k, x, h] of NEAR_TREES) drawConifer(ctx, x, knollY(KNOLLS[k], x) + 3, h, t, wind, shake(x));
 }
+
+/**
+ * every tree that can be shaken, front to back: where it stands, how tall,
+ * and how to tell if a point is on it
+ */
+type TreeSpot = { x: number; base: number; h: number; oak: boolean; near: boolean };
+const TREE_SPOTS: TreeSpot[] = [
+	...[...NEAR_TREES].reverse().map(([k, x, h]) => ({ x, base: knollY(KNOLLS[k], x) + 3, h, oak: false, near: true })),
+	{ x: OAK[0], base: knollY(KNOLLS[0], OAK[0]) + 3, h: OAK[1], oak: true, near: true },
+	...[...TREES].reverse().map(([x, h]) => ({ x, base: ridgeY(x) + 2, h, oak: false, near: false })),
+];
+const onTree = (s: TreeSpot, x: number, y: number, pad: number) => {
+	const { h, base } = s;
+	if (s.oak) {
+		// the crown, a wide round head, or the trunk under it
+		const dx = (x - s.x) / (h * 0.62 + pad);
+		const dy = (y - (base - h * 0.72)) / (h * 0.42 + pad);
+		return dx * dx + dy * dy < 1 || (Math.abs(x - s.x) < 2.5 + pad && y < base + pad / 2 && y > base - h * 0.5);
+	}
+	// a narrow spire: widest at the bottom tier, a point at the top
+	const top = base - h * 1.08;
+	if (y < top - pad || y > base + pad / 2) return false;
+	const w = h * 0.36 * Math.min(1, (y - top) / (h * 0.85));
+	return Math.abs(x - s.x) < w + pad;
+};
 
 /**
  * The police box behind the cabin, painted flat like everything else. When
@@ -1024,7 +1073,26 @@ const chimneyTop = () => {
 	return { x: x + 4.5 * s, y: base + (ridge - 2.5 - base) * s };
 };
 
-function drawCabin(ctx: CanvasRenderingContext2D, t: number) {
+/** the cabin's two windows and its door, in the cabin's own units: [x, y, w, h] */
+const cabinWins = () => {
+	const { x0, x1, eave } = cabinGeom();
+	return [[x0 + 2.6, eave + 2.6, 2.8, 2.8], [x1 - 5.4, eave + 2.6, 2.8, 2.8]] as const;
+};
+const cabinDoor = () => {
+	const { base } = cabinGeom();
+	return [CABIN.x - 2.5, base - 5.6, 3, 5.8] as const;
+};
+/** a rect in the cabin's units, out in the ground's: the cabin is drawn scaled by s about (x, base) */
+const cabinRect = ([rx, ry, rw, rh]: readonly [number, number, number, number]) => {
+	const { base } = cabinGeom();
+	const { x, s } = CABIN;
+	return { x: x + (rx - x) * s, y: base + (ry - base) * s, w: rw * s, h: rh * s };
+};
+const inRect = (r: { x: number; y: number; w: number; h: number }, x: number, y: number, pad: number) =>
+	x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
+
+/** lights: how far each window is lit (0 … 1); door: how far the door stands open */
+function drawCabin(ctx: CanvasRenderingContext2D, t: number, lights: number[] = [1, 1], door = 0) {
 	const { x0, x1, base, eave, ridge } = cabinGeom();
 	const glow = darkness();
 	const { x: cx, s: S } = CABIN;
@@ -1114,21 +1182,31 @@ function drawCabin(ctx: CanvasRenderingContext2D, t: number) {
 	ctx.fillRect(x0 + 1.2, ridge, x1 - x0 - 2.4, 0.6);
 
 	// windows: warm when it's dark, with light spilling out round them
+	// Each window can be lit or dark. A lit one glows after dark and shows a
+	// warm tint by day; a dark one is a deep pane at night
 	const flicker = 0.9 + Math.sin(t * 7) * 0.05 + Math.sin(t * 13) * 0.05;
-	const wins = [[x0 + 2.6, eave + 2.6, 2.8, 2.8], [x1 - 5.4, eave + 2.6, 2.8, 2.8]] as const;
-	if (glow > 0.02) {
-		for (const [wx, wy, ww, wh] of wins) {
+	const wins = cabinWins();
+	const lamp = mixColor('#ffcf78', look.window, glow);
+	const unlit = mixColor(look.window, mixColor(look.ink, look.cabin, 0.12), Math.min(1, glow * 2.5));
+	wins.forEach(([wx, wy, ww, wh], i) => {
+		const on = lights[i] ?? 1;
+		const g0 = on * Math.max(glow, 0.12);
+		if (g0 > 0.02) {
 			const g = ctx.createRadialGradient(wx + ww / 2, wy + wh / 2, 0, wx + ww / 2, wy + wh / 2, 9);
-			g.addColorStop(0, withAlpha(look.window, 0.35 * glow * flicker));
-			g.addColorStop(1, withAlpha(look.window, 0));
+			g.addColorStop(0, withAlpha(lamp, 0.35 * g0 * flicker));
+			g.addColorStop(1, withAlpha(lamp, 0));
 			ctx.fillStyle = g;
 			ctx.fillRect(wx - 8, wy - 8, ww + 16, wh + 16);
 		}
-	}
-	ctx.globalAlpha = flicker;
-	ctx.fillStyle = look.window;
-	for (const [wx, wy, ww, wh] of wins) ctx.fillRect(wx, wy, ww, wh);
-	ctx.globalAlpha = 1;
+		ctx.fillStyle = unlit;
+		ctx.fillRect(wx, wy, ww, wh);
+		if (on > 0.01) {
+			ctx.globalAlpha = on * flicker;
+			ctx.fillStyle = lamp;
+			ctx.fillRect(wx, wy, ww, wh);
+			ctx.globalAlpha = 1;
+		}
+	});
 	// glazing bars, and shutters either side in the roof's colour
 	ctx.strokeStyle = mixColor(look.cabin, look.ink, 0.4);
 	ctx.lineWidth = 0.35;
@@ -1145,12 +1223,90 @@ function drawCabin(ctx: CanvasRenderingContext2D, t: number) {
 		ctx.fillRect(wx - 1.2, wy, 1, wh);
 		ctx.fillRect(wx + ww + 0.2, wy, 1, wh);
 	}
-	// door, with a step
+	// door, with a step. Opened, it swings in on its left hinge and shows the
+	// room behind: dim by day, lamplit after dark
 	const dx = cx - 1;
-	ctx.fillStyle = look.ink;
-	ctx.fillRect(dx - 1.5, base - 5.6, 3, 5.8);
+	const [ddx, ddy, ddw, ddh] = cabinDoor();
+	if (door > 0.01) {
+		ctx.fillStyle = mixColor(shadeOf(mixColor(look.cabin, look.roof, 0.4), 2.6), look.window, glow);
+		ctx.fillRect(ddx, ddy, ddw, ddh);
+		const leaf = ddw * Math.cos(door * 1.25);
+		ctx.fillStyle = look.ink;
+		ctx.fillRect(ddx, ddy, leaf, ddh);
+		// the edge of the leaf, turned towards us
+		ctx.fillStyle = mixColor(look.ink, look.cabin, 0.25);
+		ctx.fillRect(ddx + leaf - 0.3, ddy, 0.3 + door * 0.25, ddh);
+	} else {
+		ctx.fillStyle = look.ink;
+		ctx.fillRect(ddx, ddy, ddw, ddh);
+	}
 	ctx.fillStyle = mixColor(look.cabin, look.ink, 0.3);
 	ctx.fillRect(dx - 2.4, base + 0.1, 4.8, 0.9);
+	ctx.restore();
+}
+
+/**
+ * The cabin's cat: a tiny flat silhouette that trots out of the door, has a
+ * look round the meadow, sits a while with its tail curled, and goes back in.
+ * Coloured the way the people are, going to silhouette as it gets dark.
+ */
+type Cat = { x: number; dir: number; walk: number; sit: number; step: number; look: number };
+function drawCat(ctx: CanvasRenderingContext2D, c: Cat, t: number) {
+	const dark = darkness();
+	const ink = mixColor(look.figure, look.range(1, 0.1), 0.35);
+	const col = (k: string) => mixColor(mixColor(k, look.range(1, 0.1), 0.3), ink, Math.min(1, dark * 0.85));
+	const fur = col('#c98a4e');
+	const deep = shadeOf(fur, 1.4);
+	const g = ridgeY(c.x) + 1.2;
+	const d = c.dir;
+	const sit = c.sit * c.sit * (3 - 2 * c.sit);
+	groundShadow(ctx, c.x, g, 2.6);
+	ctx.save();
+	ctx.translate(c.x, g);
+	ctx.scale(d, 1);
+	ctx.lineCap = 'round';
+	ctx.lineJoin = 'round';
+	// legs: four quick strokes while it trots, tucked away once it sits
+	const leg = Math.sin(c.step) * 0.7 * c.walk;
+	ctx.strokeStyle = deep;
+	ctx.lineWidth = 0.55;
+	ctx.beginPath();
+	if (sit < 0.9) {
+		for (const [lx, s] of [[-1.5, 1], [-1, -1], [1.2, -1], [1.7, 1]] as const) {
+			ctx.moveTo(lx * (1 - sit * 0.5), -1.6 + sit * 0.6);
+			ctx.lineTo(lx * (1 - sit * 0.5) + leg * s, 0);
+		}
+	}
+	ctx.stroke();
+	// tail: up in a question mark while it walks, curled round the feet when it sits
+	ctx.strokeStyle = fur;
+	ctx.lineWidth = 0.6;
+	ctx.beginPath();
+	const wag = Math.sin(t * 3) * 0.4;
+	ctx.moveTo(-2, -2.1 + sit * 1.4);
+	ctx.quadraticCurveTo(lerp(-3.4, -2.2, sit), lerp(-3, 0.2, sit), lerp(-3 + wag, 0.6, sit), lerp(-4.4, -0.2, sit));
+	ctx.stroke();
+	// body: a long low bean, rising to an upright pear as it sits
+	ctx.fillStyle = fur;
+	ctx.beginPath();
+	ctx.ellipse(lerp(0, -0.6, sit), lerp(-2.2, -1.9, sit), lerp(2.3, 1.3, sit), lerp(0.85, 1.55, sit), lerp(0, -0.4, sit), 0, TAU);
+	ctx.fill();
+	// head, with two pointed ears, turning to look about
+	const hx = lerp(2.1, 0.5, sit) + c.look * 0.15;
+	const hy = lerp(-3.2, -3.9, sit);
+	ctx.beginPath();
+	ctx.arc(hx, hy, 0.95, 0, TAU);
+	ctx.moveTo(hx - 0.85, hy - 0.2);
+	ctx.lineTo(hx - 0.6, hy - 1.6);
+	ctx.lineTo(hx - 0.05, hy - 0.8);
+	ctx.lineTo(hx + 0.35, hy - 1.6);
+	ctx.lineTo(hx + 0.9, hy - 0.2);
+	ctx.fill();
+	// shade along the belly, away from the light
+	ctx.fillStyle = deep;
+	ctx.beginPath();
+	ctx.ellipse(lerp(0, -0.6, sit), lerp(-1.65, -0.9, sit), lerp(1.8, 1, sit), 0.35, 0, 0, TAU);
+	ctx.fill();
 	ctx.restore();
 }
 
@@ -1199,9 +1355,31 @@ function railAt(s: number) {
 }
 
 // ---------- moving pieces ----------
-type Puff = { x: number; y: number; r: number; life: number; max: number };
-/** rest: 0 standing … 1 lying down asleep (at night) */
-type Sheep = { x: number; dir: number; walk: number; state: 'walk' | 'graze'; timer: number; step: number; rest: number };
+/** k: how big the puff grows (1 = the chimney's usual thread of smoke); rise: how fast it climbs */
+type Puff = { x: number; y: number; r: number; life: number; max: number; k?: number; rise?: number; vx?: number };
+/**
+ * rest: 0 standing … 1 lying down asleep (at night). run: seconds left of a
+ * startled scamper; awake: seconds it stays up after being woken; hop: seconds
+ * left of a startled jump; alert: seconds of looking about, head up
+ */
+type Sheep = {
+	x: number; dir: number; walk: number; state: 'walk' | 'graze'; timer: number; step: number; rest: number;
+	run?: number; awake?: number; hop?: number; alert?: number;
+};
+const SHEEP_RUN = 2.6;
+const SHEEP_HOP = 0.55;
+/** a leaf or a needle shaken out of a tree, fluttering down */
+type Leaf = { x: number; y: number; vx: number; vy: number; floor: number; life: number; ph: number; tone: number; size: number; needle: boolean };
+/** a flower that pops up where the meadow was clicked */
+type Bloom = { x: number; y: number; c: number; life: number; max: number; r: number };
+/** a firefly, rising out of the grass at night */
+type Fly = { x: number; y: number; vx: number; vy: number; life: number; max: number; ph: number };
+const CAT_DOOR = 0.5; // seconds for the door to swing
+const TRAIN_BOOST = 4;
+const KITE_LOOP = 1.9;
+const LEAF_LIFE = 4.5;
+/** where the cat comes and goes, in front of the open door */
+const CAT_HOME = () => CABIN.x - CABIN.s;
 
 export class Ground {
 	t = 0;
@@ -1211,10 +1389,26 @@ export class Ground {
 	birds = new Birds({
 		perches: TREES.map(([x, h]) => ({ x, y: ridgeY(x) - h * 0.55 })),
 	});
-	balloon = { x: 260, y: 75, burn: 0, next: 4 };
+	/** lift/vy: how far a burn has carried it above its bob; heat: seconds of extra burn; swing: the basket's sway */
+	balloon = { x: 260, y: 75, burn: 0, next: 4, lift: 0, vy: 0, heat: 0, swing: 0, swingV: 0 };
 	tardis = { phase: 'idle' as 'idle' | 'leave' | 'away' | 'arrive', t: 0 };
-	rail = { s: -40, wait: 0 }; // distance of the locomotive along the rail
-	railSteam: { x: number; y: number; vx: number; vy: number; life: number; max: number }[] = [];
+	/** boost: seconds left of a spurt of speed after a click */
+	rail = { s: -40, wait: 0, boost: 0 }; // distance of the locomotive along the rail
+	railSteam: { x: number; y: number; vx: number; vy: number; life: number; max: number; k?: number }[] = [];
+	/** each window lit (true) or dark (false); null follows the time of day */
+	lights: (boolean | null)[] = [null, null];
+	/** how lit each window is right now, easing towards its setting */
+	lightsOn = [0, 0];
+	/** the cat's outing: door, then out, a sit, and back in */
+	cat: (Cat & { phase: 'open' | 'out' | 'sit' | 'back' | 'close'; t: number; to: number; door: number }) | null = null;
+	/** when each tree (by x) was last shaken, on this.t */
+	shaken = new Map<number, number>();
+	leaves: Leaf[] = [];
+	gusts: Gust[] = [];
+	blooms: Bloom[] = [];
+	flies: Fly[] = [];
+	/** the kite's loop: seconds into it, or -1 */
+	kiteLoop = -1;
 	railSteamTimer = 0;
 	sheep: Sheep[] = [
 		{ x: 420, dir: 1, walk: 0, state: 'graze', timer: 2, step: 0, rest: 0 },
@@ -1236,8 +1430,11 @@ export class Ground {
 			r.wait -= dt;
 			if (r.wait <= 0) r.s = -10;
 		} else {
-			// an easy pace with a gentle surge, like an engine labouring and easing
-			const speed = 11 + Math.sin(this.t * 0.6) * 1.8;
+			// an easy pace with a gentle surge, like an engine labouring and easing;
+			// a click opens the regulator for a few seconds
+			r.boost = Math.max(0, r.boost - dt);
+			const spurt = r.boost > 0 ? Math.min(1, (TRAIN_BOOST - r.boost) / 0.8) * Math.min(1, r.boost / 1.5) : 0;
+			const speed = 11 + Math.sin(this.t * 0.6) * 1.8 + spurt * 16;
 			r.s += speed * dt;
 			if (r.s - 60 > RAIL.total) r.wait = rand(4, 9);
 			// chuffs: one distinct puff per beat, the beat quickening with speed
@@ -1270,9 +1467,10 @@ export class Ground {
 		for (const p of this.puffs) {
 			p.life += dt;
 			const u = p.life / p.max;
-			p.y -= 7 * dt;
-			p.x += ((3 + 9 * this.wind) * Math.min(1, u * 2.5) + Math.sin(t * 2.3 + p.max * 9) * 2) * dt;
-			p.r = (1.1 + 2.6 * u) * (u > 0.7 ? (1 - u) / 0.3 : 1);
+			p.y -= (p.rise ?? 7) * dt;
+			if (p.rise) p.rise = Math.max(7, p.rise * (1 - dt * 0.5));
+			p.x += ((3 + 9 * this.wind) * Math.min(1, u * 2.5) + Math.sin(t * 2.3 + p.max * 9) * 2 + (p.vx ?? 0) * (1 - u)) * dt;
+			p.r = (1.1 + 2.6 * u) * (p.k ?? 1) * (u > 0.7 ? (1 - u) / 0.3 : 1);
 		}
 		this.puffs = this.puffs.filter((p) => p.life < p.max);
 
@@ -1291,7 +1489,16 @@ export class Ground {
 		// balloon drifts with the wind and bobs
 		const bl = this.balloon;
 		bl.x += (4 + 6 * this.wind) * dt;
-		bl.y = 75 + Math.sin(t * 0.4) * 10 + Math.sin(t * 0.17) * 6;
+		// a burst on the burner lifts it: the heat pushes it up (less the higher
+		// it's already gone), then it cools and settles back to its bob
+		bl.heat = Math.max(0, bl.heat - dt);
+		const thrust = bl.heat > 0 ? 38 * Math.max(0, 1 - bl.lift / 60) : 0;
+		bl.vy += (thrust - 0.45 * bl.lift - 1.35 * bl.vy) * dt;
+		bl.lift += bl.vy * dt;
+		// the basket swings under the envelope, and slowly settles
+		bl.swingV += (-4.8 * bl.swing - 0.7 * bl.swingV) * dt;
+		bl.swing += bl.swingV * dt;
+		bl.y = 75 + Math.sin(t * 0.4) * 10 + Math.sin(t * 0.17) * 6 - bl.lift;
 		if (bl.x > WORLD_W + 60) bl.x = -60;
 		// the burner roars now and then, in short bursts
 		bl.burn = Math.max(0, bl.burn - dt);
@@ -1311,9 +1518,39 @@ export class Ground {
 		const night = darkness() > 0.75;
 		this.sheep.forEach((s, i) => {
 			const speed = 0.5 + i * 0.22; // each in its own time
-			s.rest = night ? Math.min(1, s.rest + dt * speed) : Math.max(0, s.rest - dt * speed * 1.5);
+			s.hop = Math.max(0, (s.hop ?? 0) - dt);
+			s.awake = Math.max(0, (s.awake ?? 0) - dt);
+			// woken: up on its feet at once, and it stays up a while before dozing off again
+			if (s.awake > 0) s.rest = Math.max(0, s.rest - dt * 4);
+			else s.rest = night ? Math.min(1, s.rest + dt * speed) : Math.max(0, s.rest - dt * speed * 1.5);
 		});
 		for (const s of this.sheep) {
+			if (s.run) {
+				// a startled scamper: quick and bouncy, doubling back on itself
+				// twice, then it slows and goes back to the grass
+				const before = 1 - s.run / SHEEP_RUN;
+				s.run = Math.max(0, s.run - dt);
+				const u = 1 - s.run / SHEEP_RUN;
+				if (s.run > 0 && Math.floor(before * 3) !== Math.floor(u * 3)) s.dir *= -1;
+				const pace = 24 * Math.min(1, u * 8) * Math.min(1, s.run / 0.5 + 0.15);
+				s.x += s.dir * pace * dt;
+				s.step += dt * (10 + pace);
+				if (s.x < this.pasture[0]) s.dir = 1;
+				if (s.x > this.pasture[1]) s.dir = -1;
+				s.x = clamp(s.x, this.pasture[0] - 4, this.pasture[1] + 4);
+				if (s.run <= 0) {
+					s.state = 'graze';
+					s.timer = rand(2, 4);
+				}
+				continue;
+			}
+			if ((s.alert ?? 0) > 0) {
+				// standing, head up, looking one way and then the other
+				const before = s.alert!;
+				s.alert = Math.max(0, before - dt);
+				if (Math.floor(before / 0.8) !== Math.floor(s.alert / 0.8)) s.dir *= -1;
+				continue;
+			}
 			if (s.rest > 0) continue;
 			s.timer -= dt;
 			if (s.timer <= 0) {
@@ -1327,6 +1564,79 @@ export class Ground {
 				if (s.x < this.pasture[0]) s.dir = 1;
 				if (s.x > this.pasture[1]) s.dir = -1;
 			}
+		}
+		this.updateClicks(dt);
+	}
+
+	/** the things clicks set going: lights, the cat, shaken trees, gusts, flowers, fireflies, the kite */
+	updateClicks(dt: number) {
+		const dark = darkness();
+		this.lights.forEach((on, i) => {
+			const target = (on ?? dark > 0.02) ? 1 : 0;
+			this.lightsOn[i] += (target - this.lightsOn[i]) * Math.min(1, dt * 10);
+		});
+
+		const c = this.cat;
+		if (c) {
+			c.t += dt;
+			const home = CAT_HOME();
+			const ease = (k: number) => Math.min(1, Math.max(0, k));
+			if (c.phase === 'open') {
+				c.door = ease(c.t / CAT_DOOR);
+				if (c.t >= CAT_DOOR) Object.assign(c, { phase: 'out', t: 0 });
+			} else if (c.phase === 'out' || c.phase === 'back') {
+				const goal = c.phase === 'out' ? c.to : home;
+				c.dir = Math.sign(goal - c.x) || c.dir;
+				// it gets up first, then trots off
+				c.sit = Math.max(0, c.sit - dt * 3);
+				const pace = c.sit > 0 ? 0 : 9;
+				c.walk = Math.min(1, c.walk + dt * 4) * (pace ? 1 : 0);
+				c.x += c.dir * Math.min(pace * dt, Math.abs(goal - c.x));
+				c.step += dt * 15;
+				if (Math.abs(goal - c.x) < 0.01) {
+					if (c.phase === 'out') Object.assign(c, { phase: 'sit', t: 0, walk: 0 });
+					else Object.assign(c, { phase: 'close', t: 0, walk: 0 });
+				}
+			} else if (c.phase === 'sit') {
+				c.sit = Math.min(1, c.sit + dt * 2.5);
+				// a look round, out over the valley and back at the house
+				c.look = Math.sin(c.t * 1.3) * 1.2;
+				if (c.t > 1.4 && c.t < 1.5) c.dir = 1;
+				if (c.t >= 3.2) Object.assign(c, { phase: 'back', t: 0, look: 0 });
+			} else if (c.phase === 'close') {
+				c.door = 1 - ease(c.t / CAT_DOOR);
+				if (c.t >= CAT_DOOR) this.cat = null;
+			}
+		}
+
+		for (const l of this.leaves) {
+			l.life += dt;
+			if (l.y < l.floor) {
+				// fluttering: side to side, slowing as it swings
+				l.vy += (6 - l.vy) * Math.min(1, dt * 2);
+				l.vx += (0 - l.vx) * Math.min(1, dt * 1.5);
+				l.x += (l.vx + Math.sin(l.life * 5 + l.ph) * 5 + this.wind * 3) * dt;
+				l.y = Math.min(l.floor, l.y + l.vy * (0.6 + 0.4 * Math.abs(Math.cos(l.life * 5 + l.ph))) * dt);
+			}
+		}
+		this.leaves = this.leaves.filter((l) => l.life < LEAF_LIFE);
+
+		for (const g of this.gusts) g.age += dt;
+		this.gusts = this.gusts.filter((g) => g.age < GUST.life);
+		for (const b of this.blooms) b.life += dt;
+		this.blooms = this.blooms.filter((b) => b.life < b.max);
+		for (const f of this.flies) {
+			f.life += dt;
+			f.vx += (Math.sin(f.life * 1.7 + f.ph) * 6 - f.vx) * Math.min(1, dt * 1.5);
+			f.x += (f.vx + this.wind * 1.5) * dt;
+			f.y += f.vy * dt;
+			f.vy *= 1 - dt * 0.25;
+		}
+		this.flies = this.flies.filter((f) => f.life < f.max);
+
+		if (this.kiteLoop >= 0) {
+			this.kiteLoop += dt;
+			if (this.kiteLoop > KITE_LOOP + 1.6) this.kiteLoop = -1;
 		}
 	}
 
@@ -1347,6 +1657,250 @@ export class Ground {
 		this.tardis.phase = 'leave';
 		this.tardis.t = 0;
 		return true;
+	}
+
+	/** called when a click sets the box off (the world moves the day on) */
+	onTravel: (() => void) | null = null;
+
+	/**
+	 * What a click at (x, y), in the ground's units, does. pad widens small
+	 * targets to a fingertip; shift(i) is the same parallax draw() uses for
+	 * distant range i. Front to back: the first thing hit wins.
+	 */
+	hit(x: number, y: number, pad: number, shift: (i: number) => number): Poke {
+		// the right window and the chimney sit inside the box's fingertip margin,
+		// so a click right on the cabin goes to it; everywhere else the box wins
+		const onCabin = this.hitCabin(x, y, 1);
+		if (onCabin) return onCabin;
+		if (this.hitTardis(x, y, pad)) return () => this.travel() && this.onTravel?.();
+		const near = TREE_SPOTS.find((s) => s.near && onTree(s, x, y, pad * 0.5));
+		if (near) return () => this.shakeTree(near);
+		// the sheep: the last drawn is in front
+		for (let i = this.sheep.length - 1; i >= 0; i--) {
+			const s = this.sheep[i];
+			const g = ridgeY(s.x) + 1;
+			if (Math.abs(x - s.x) < 7.5 + pad && y > g - 12 - pad && y < g + pad / 2) return () => this.pokeSheep(s);
+		}
+		const k = this.kitePos();
+		if (Math.hypot(x - k.kx, y - k.ky) < 7 + pad) return () => this.loopKite();
+		// the two of us on the hill
+		for (const [px, h] of [[858, 15.2], [865, 17]]) {
+			const g = ridgeY(px) + 0.5;
+			if (Math.abs(x - px) < 3 + pad * 0.6 && y > g - h - pad * 0.6 && y < g + pad / 2)
+				return () => void window.open('https://linacharara.com/card', '_blank', 'noopener');
+		}
+		const cabin = this.hitCabin(x, y, pad);
+		if (cabin) return cabin;
+		const tree = TREE_SPOTS.find((s) => !s.near && onTree(s, x, y, pad * 0.5));
+		if (tree) return () => this.shakeTree(tree);
+		if (this.hitBalloon(x, y, pad)) return () => this.burnBalloon();
+		if (this.hitTrain(x, y, pad, shift)) return () => this.whistle();
+		// the meadow along the bottom is the fallback, so birds near it still win
+		const meadow: Poke = y > MEADOW_BOTTOM - 72 && y < MEADOW_BOTTOM + 10 ? () => this.gust(x, y) : null;
+		return this.birds.hit(x, y, pad, shift) ?? meadow;
+	}
+
+	// ---------- what clicks do ----------
+	/** a window, the door (a cat), or the chimney (a burst of smoke) */
+	hitCabin(x: number, y: number, pad: number): Poke {
+		const p = Math.min(pad, 4); // the targets sit close together
+		const wins = cabinWins();
+		for (let i = 0; i < wins.length; i++) {
+			if (inRect(cabinRect(wins[i]), x, y, p)) {
+				return () => {
+					const on = this.lights[i] ?? darkness() > 0.02;
+					this.lights[i] = !on;
+				};
+			}
+		}
+		if (inRect(cabinRect(cabinDoor()), x, y, p)) return () => this.letCatOut();
+		if (inRect(this.chimneyRect(), x, y, p)) return () => this.chimneyBurst();
+		return null;
+	}
+
+	/** the chimney, as much of it as shows above the roof */
+	chimneyRect() {
+		return cabinRect([CABIN.x + 3, cabinGeom().ridge - 2.9, 3, 3]);
+	}
+
+	letCatOut() {
+		if (this.cat) return; // it's already out
+		const home = CAT_HOME();
+		this.cat = { phase: 'open', t: 0, door: 0, x: home, dir: -1, walk: 0, sit: 0, step: 0, look: 0, to: home - rand(18, 34) };
+	}
+
+	/** a puffy cluster of thick smoke, rising and widening */
+	chimneyBurst() {
+		if (this.puffs.filter((p) => p.k).length > 10) return; // the last one is still billowing
+		const c = chimneyTop();
+		for (let i = 0; i < 9; i++) {
+			this.puffs.push({
+				x: c.x + rand(-1.5, 1.5),
+				y: c.y - rand(0, 3),
+				r: 0,
+				life: rand(0, 0.25),
+				max: rand(3.4, 4.6),
+				k: rand(1.6, 2.4),
+				rise: rand(12, 20),
+				vx: rand(-5, 5),
+			});
+		}
+	}
+
+	pokeSheep(s: Sheep) {
+		if (s.rest > 0.5) {
+			// asleep: a startled jump, a look round, and, if it's still night, back down
+			s.hop = SHEEP_HOP;
+			s.awake = 4.2;
+			s.alert = 2.6;
+			s.state = 'graze';
+			s.run = 0;
+			return;
+		}
+		s.run = SHEEP_RUN;
+		s.awake = SHEEP_RUN + 2;
+		s.alert = 0;
+		s.state = 'walk';
+		// off away from the nearer fence
+		const mid = (this.pasture[0] + this.pasture[1]) / 2;
+		s.dir = s.x < mid ? 1 : -1;
+	}
+
+	/** the kite's position and tilt now, including any loop */
+	kitePos() {
+		const t = this.t;
+		const gy = ridgeY(858) + 0.5;
+		let kx = 858 + 66 + this.wind * 30 + Math.sin(t * 1.3) * 6;
+		let ky = gy - 85 - this.wind * 15 + Math.sin(t * 1.7) * 5;
+		let tilt = Math.sin(t * 1.1) * 0.25 + 0.3;
+		const a = this.kiteLoop;
+		if (a >= 0) {
+			// up, over to the left and round, nose first; then a wobble as it settles
+			const u = Math.min(1, a / KITE_LOOP);
+			const th = TAU * u * u * (3 - 2 * u);
+			const R = 13;
+			kx += -R * (1 - Math.cos(th));
+			ky += -R * Math.sin(th);
+			tilt -= th;
+			const after = a - KITE_LOOP;
+			if (after > 0) tilt += Math.sin(after * 9) * Math.exp(-after * 2.5) * 0.35;
+		}
+		return { kx, ky, tilt };
+	}
+
+	loopKite() {
+		if (this.kiteLoop < 0 || this.kiteLoop > KITE_LOOP) this.kiteLoop = 0;
+	}
+
+	shakeTree(s: TreeSpot) {
+		const last = this.shaken.get(s.x);
+		// a fresh shake restarts the wobble; leaves only fall once it has calmed a little
+		const shed = last === undefined || this.t - last > 0.8;
+		this.shaken.set(s.x, this.t);
+		this.birds.flush(s.x, s.base - s.h, s.near);
+		if (!shed || this.leaves.length > 90) return;
+		const n = s.near ? 14 : 8;
+		for (let i = 0; i < n; i++) {
+			const v = rand(0.15, 0.85); // how far down the crown
+			const top = s.oak ? s.base - s.h * 1.05 : s.base - s.h * 1.05;
+			const y = lerp(top, s.base - s.h * (s.oak ? 0.4 : 0.15), v);
+			const w = s.oak ? s.h * 0.5 : s.h * 0.34 * v;
+			this.leaves.push({
+				x: s.x + rand(-w, w),
+				y,
+				vx: rand(-6, 6),
+				vy: rand(-2, 2),
+				floor: s.base + rand(-1, 2),
+				life: rand(0, 0.3),
+				ph: rand(0, TAU),
+				tone: 2 + Math.floor(rand(0, 2)), // the lit tones, so they show against the crown
+				size: (s.near ? 1.5 : 1.1) * rand(0.8, 1.2),
+				needle: !s.oak,
+			});
+		}
+	}
+
+	hitBalloon(x: number, y: number, pad: number) {
+		const bl = this.balloon;
+		const dx = (x - bl.x) / (17 + pad);
+		const dy = (y - (bl.y + 1)) / (19 + pad);
+		return dx * dx + dy * dy < 1 || (Math.abs(x - bl.x) < 4.5 + pad && y > bl.y + 19 && y < bl.y + 32 + pad);
+	}
+
+	burnBalloon() {
+		const bl = this.balloon;
+		bl.burn = Math.max(bl.burn, 1.8);
+		bl.heat = Math.max(bl.heat, 1.6);
+		bl.next = Math.max(bl.next, 7);
+		bl.swingV += 0.3 * (Math.sign(bl.swing) || 1);
+	}
+
+	/** is (x, y) on the train, while it's out of the tunnel? It runs on the mid range, so shift(1) moves it */
+	hitTrain(x: number, y: number, pad: number, shift: (i: number) => number) {
+		const r = this.rail;
+		if (r.wait > 0 || r.s <= 0 || r.s - 47 > RAIL.total) return false;
+		// out of sight behind the cliffs in front of it, the meadow, or in the tunnel
+		if (y - shift(2) > profileY(2, x) || y > ridgeY(x) || x > RAIL.tunnel - 1.2 + pad * 0.5) return false;
+		const ty = y - shift(1);
+		for (let s = Math.max(0, r.s - 47); s <= Math.min(r.s, RAIL.total); s += 3) {
+			const p = railAt(s);
+			if (Math.abs(x - p.x) < 2.5 + pad && Math.abs(ty - (p.y - 4)) < 4.5 + pad) return true;
+		}
+		return false;
+	}
+
+	/** one big billowing cloud from the chimney, and a few seconds' spurt */
+	whistle() {
+		const r = this.rail;
+		if (r.wait > 0) return;
+		r.boost = TRAIN_BOOST;
+		if (this.railSteam.filter((p) => p.k).length > 8) return;
+		const p = railAt(r.s - 1.6);
+		for (let i = 0; i < 22; i++) {
+			const a = rand(-Math.PI, 0);
+			const v = rand(4, 14);
+			this.railSteam.push({
+				x: p.x + rand(-1.5, 1.5),
+				y: p.y - 7.8 - rand(0, 2),
+				vx: Math.cos(a) * v,
+				vy: Math.sin(a) * v - rand(3, 7),
+				life: rand(0, 0.3),
+				max: rand(3.4, 4.8),
+				k: rand(1.8, 2.9),
+			});
+		}
+	}
+
+	/** wind running out across the grass from x; flowers by day, fireflies after dark */
+	gust(x: number, y: number) {
+		this.gusts.push({ x, age: 0 });
+		if (this.gusts.length > 3) this.gusts.shift();
+		const floor = (px: number) => Math.max(ridgeY(px) + 4, MEADOW_BOTTOM - 60);
+		if (darkness() > 0.5) {
+			for (let i = 0; i < 7; i++) {
+				const fx = x + rand(-26, 26);
+				this.flies.push({
+					x: fx,
+					y: clamp(y + rand(-6, 10), floor(fx), MEADOW_BOTTOM),
+					vx: rand(-4, 4),
+					vy: -rand(4, 9),
+					life: rand(0, 0.5),
+					max: rand(5, 8),
+					ph: rand(0, TAU),
+				});
+			}
+			if (this.flies.length > 35) this.flies.splice(0, this.flies.length - 35);
+			return;
+		}
+		const n = 5 + Math.floor(rand(0, 3));
+		for (let i = 0; i < n; i++) {
+			const fx = x + rand(-24, 24);
+			const fy = clamp(y + rand(-8, 8), floor(fx), MEADOW_BOTTOM - 2);
+			// bigger nearer the viewer, like the meadow's own flowers
+			const u = (fy - (MEADOW_BOTTOM - 60)) / 60;
+			this.blooms.push({ x: fx, y: fy, c: Math.floor(rand(0, 64)), life: -i * 0.07, max: rand(6, 8), r: (1.1 + u * 1.2) * rand(0.85, 1.15) });
+		}
+		if (this.blooms.length > 40) this.blooms.splice(0, this.blooms.length - 40);
 	}
 
 	/** is (x, y), in the ground's units, on the box (while it's home)? pad widens the target */
@@ -1381,26 +1935,121 @@ export class Ground {
 		drawRidge(ctx);
 		drawFog(ctx, 3, t);
 		drawTardis(ctx, this.tardis, t);
-		drawCabin(ctx, t);
-		drawTrees(ctx, t, this.wind);
+		const cat = this.cat;
+		drawCabin(ctx, t, this.lightsOn, cat?.door ?? 0);
+		const shake = (x: number) => shakeAt(t - (this.shaken.get(x) ?? -99));
+		drawTrees(ctx, t, this.wind, shake);
+		if (cat && cat.phase !== 'open' && cat.phase !== 'close') drawCat(ctx, cat, t);
 
-		// smoke as a single path, so the plume has one even tone
-		ctx.fillStyle = look.smoke;
-		ctx.globalAlpha = 0.32;
-		ctx.beginPath();
-		for (const p of this.puffs) {
-			ctx.moveTo(p.x + p.r, p.y);
-			ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+		// smoke as a single path, so the plume has one even tone; a burst
+		// from a click is thicker, a second, denser tone over it
+		for (const thick of [false, true]) {
+			ctx.fillStyle = look.smoke;
+			ctx.globalAlpha = thick ? 0.42 : 0.32;
+			ctx.beginPath();
+			for (const p of this.puffs) {
+				if (!!p.k !== thick) continue;
+				ctx.moveTo(p.x + p.r, p.y);
+				ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+			}
+			ctx.fill();
 		}
-		ctx.fill();
 		ctx.globalAlpha = 1;
 
 		this.drawKite(ctx, t);
 
 		this.sheep.forEach((s, i) => drawSheep(ctx, s, t, i));
-		drawNearTrees(ctx, t, this.wind);
-		drawGrass(ctx, t, this.wind);
+		drawNearTrees(ctx, t, this.wind, shake);
+		this.birds.drawFront(ctx);
+		this.drawLeaves(ctx);
+		drawGrass(ctx, t, this.wind, this.gusts);
+		this.drawBlooms(ctx);
+		this.drawFlies(ctx, t);
 		this.birds.drawNear(ctx);
+	}
+
+	/** leaves and needles shaken out of the trees, in the trees' own tones */
+	drawLeaves(ctx: CanvasRenderingContext2D) {
+		if (!this.leaves.length) return;
+		const g = look.trees;
+		const sun = look.meadow[0];
+		const tones = [shadeOf(g, 2.2), g, lightOf(g, 0.55, sun), lightOf(sun, 0.35, mixColor(highlight(), '#f4eca0', 0.3))];
+		for (const l of this.leaves) {
+			ctx.save();
+			ctx.globalAlpha = Math.min(1, (LEAF_LIFE - l.life) / 0.8, l.life * 6);
+			ctx.translate(l.x, l.y);
+			// it tips back and forth as it swings down; flat once it lands
+			ctx.rotate(l.y < l.floor ? Math.sin(l.life * 5 + l.ph) * 0.9 + (l.needle ? 0.6 : 0) : l.ph * 0.2);
+			ctx.fillStyle = tones[l.tone];
+			ctx.beginPath();
+			if (l.needle) ctx.ellipse(0, 0, 1.2 * l.size, 0.36 * l.size, 0, 0, TAU);
+			else ctx.ellipse(0, 0, 0.95 * l.size, 0.5 * l.size, 0, 0, TAU);
+			ctx.fill();
+			ctx.restore();
+		}
+		ctx.globalAlpha = 1;
+	}
+
+	/** flowers popping up in the meadow: a stem, five petals and an eye */
+	drawBlooms(ctx: CanvasRenderingContext2D) {
+		if (!this.blooms.length) return;
+		const fl = look.flowers ?? ['#fffaf0'];
+		const stem = mixColor(look.grass ? look.grass[0] : look.meadow[1], look.meadow[0], 0.25);
+		for (const b of this.blooms) {
+			if (b.life <= 0) continue;
+			// a quick pop with a little overshoot, then it fades
+			const u = Math.min(1, b.life / 0.4);
+			const pop = 1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2;
+			const fade = Math.min(1, (b.max - b.life) / 1.4);
+			const r = b.r * pop;
+			const h = b.r * 3.2 * Math.min(1, b.life / 0.3);
+			const cx = b.x + Math.sin(this.t * 1.6 + b.x) * 0.3 * (h / (b.r * 3.2));
+			const cy = b.y - h;
+			ctx.globalAlpha = fade;
+			ctx.strokeStyle = stem;
+			ctx.lineWidth = Math.max(0.35, b.r * 0.3);
+			ctx.beginPath();
+			ctx.moveTo(b.x, b.y);
+			ctx.quadraticCurveTo(b.x, b.y - h * 0.5, cx, cy);
+			ctx.stroke();
+			if (r > 0.05) {
+				ctx.fillStyle = fl[b.c % fl.length];
+				ctx.beginPath();
+				for (let k = 0; k < 5; k++) {
+					const a = (k / 5) * TAU + b.x;
+					const px = cx + Math.cos(a) * r * 0.62;
+					const py = cy + Math.sin(a) * r * 0.62;
+					ctx.moveTo(px + r * 0.5, py);
+					ctx.arc(px, py, r * 0.5, 0, TAU);
+				}
+				ctx.fill();
+				ctx.fillStyle = mixColor('#ffd860', fl[b.c % fl.length], 0.25);
+				ctx.beginPath();
+				ctx.arc(cx, cy, r * 0.38, 0, TAU);
+				ctx.fill();
+			}
+		}
+		ctx.globalAlpha = 1;
+	}
+
+	/** fireflies: a soft glow round a bright point, blinking slowly */
+	drawFlies(ctx: CanvasRenderingContext2D, t: number) {
+		if (!this.flies.length) return;
+		const glow = (look.flowers && look.flowers[look.flowers.length - 1]) || '#d8ff80';
+		for (const f of this.flies) {
+			const blink = 0.55 + 0.45 * Math.sin(t * 3.1 + f.ph * 3);
+			const a = Math.min(1, f.life * 2, (f.max - f.life) / 1.2) * blink;
+			if (a <= 0.02) continue;
+			const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 5);
+			g.addColorStop(0, withAlpha(glow, 0.5 * a));
+			g.addColorStop(1, withAlpha(glow, 0));
+			ctx.fillStyle = g;
+			ctx.fillRect(f.x - 5, f.y - 5, 10, 10);
+			ctx.fillStyle = withAlpha(mixColor(glow, '#ffffff', 0.5), a);
+			ctx.beginPath();
+			ctx.arc(f.x, f.y, 0.7, 0, TAU);
+			ctx.fill();
+		}
 	}
 
 	/** the railway on the mid range: ledge, viaduct, rail, tunnel, and a small train */
@@ -1591,7 +2240,7 @@ export class Ground {
 		ctx.beginPath();
 		for (const p of this.railSteam) {
 			const u = p.life / p.max;
-			const r = (0.9 + u * 3.6) * (u > 0.75 ? (1 - u) / 0.25 : 1);
+			const r = (0.9 + u * 3.6) * (p.k ?? 1) * (u > 0.75 ? (1 - u) / 0.25 : 1);
 			ctx.moveTo(p.x + r, p.y);
 			ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
 		}
@@ -1739,7 +2388,7 @@ export class Ground {
 	 * and the envelope glows.
 	 */
 	drawBalloon(ctx: CanvasRenderingContext2D, t: number) {
-		const { x, y, burn } = this.balloon;
+		const { x, y, burn, swing } = this.balloon;
 		const sway = Math.sin(t * 0.9) * 0.04;
 		const air = look.range(1, 0.3);
 		const body = mixColor(look.balloon, air, 0.12);
@@ -1759,13 +2408,18 @@ export class Ground {
 		ctx.lineCap = 'round';
 		ctx.lineJoin = 'round';
 
-		// rigging: four lines from the mouth down to the basket
+		// rigging: four lines from the mouth down to the basket, which swings
+		// a little under the envelope about the mouth
+		const pivot = MOUTH + 1.4;
+		const sw = Math.max(-0.5, Math.min(0.5, swing));
+		const hang = (bx: number, by: number) => [bx * Math.cos(sw) - (by - pivot) * Math.sin(sw), pivot + bx * Math.sin(sw) + (by - pivot) * Math.cos(sw)];
 		ctx.strokeStyle = mixColor(look.ink, air, 0.45);
 		ctx.lineWidth = 0.45;
 		ctx.beginPath();
 		for (const [a, b] of [[-4, -3.2], [-1.4, -1.2], [1.4, 1.2], [4, 3.2]]) {
-			ctx.moveTo(a, MOUTH + 1.4);
-			ctx.lineTo(b, 26.5);
+			ctx.moveTo(a, pivot);
+			const [hx, hy] = hang(b, 26.5);
+			ctx.lineTo(hx, hy);
 		}
 		ctx.stroke();
 
@@ -1838,9 +2492,9 @@ export class Ground {
 		ctx.closePath();
 		ctx.fill();
 
-		// burner flame
+		// burner flame (longer in a big burst)
 		if (burn > 0) {
-			const f = 2.2 + Math.sin(t * 40) * 0.6 + Math.sin(t * 23) * 0.4;
+			const f = (2.2 + Math.sin(t * 40) * 0.6 + Math.sin(t * 23) * 0.4) * (1 + Math.min(1, this.balloon.heat) * 0.6);
 			ctx.fillStyle = 'rgba(255,214,140,0.9)';
 			ctx.beginPath();
 			ctx.moveTo(-1, MOUTH + 3.2);
@@ -1849,6 +2503,9 @@ export class Ground {
 		}
 
 		// basket: wicker, a darker rim, the weave, and its side in shadow
+		ctx.translate(0, pivot);
+		ctx.rotate(sw);
+		ctx.translate(0, -pivot);
 		const wicker = mixColor(mixColor('#a8754a', look.figure, 0.25 + dark * 0.5), air, 0.15);
 		ctx.fillStyle = wicker;
 		ctx.beginPath();
@@ -2012,15 +2669,14 @@ export class Ground {
 		ctx.fillStyle = ink;
 		ctx.strokeStyle = ink;
 
-		// kite rides the wind
-		const kx = gx + 66 + this.wind * 30 + Math.sin(t * 1.3) * 6;
-		const ky = gy - 85 - this.wind * 15 + Math.sin(t * 1.7) * 5;
-		const tilt = Math.sin(t * 1.1) * 0.25 + 0.3;
+		// kite rides the wind; the string is tied on at the bridle, so it stays
+		// with the kite all the way round a loop
+		const { kx, ky, tilt } = this.kitePos();
 		ctx.lineWidth = 0.6;
 		ctx.globalAlpha = 0.6;
 		ctx.beginPath();
 		ctx.moveTo(kiteHand.x, kiteHand.y);
-		ctx.quadraticCurveTo(kiteHand.x + 36, kiteHand.y - 8, kx, ky + 5);
+		ctx.quadraticCurveTo(kiteHand.x + 36, kiteHand.y - 8, kx - Math.sin(tilt) * 5, ky + Math.cos(tilt) * 5);
 		ctx.stroke();
 		ctx.globalAlpha = 1;
 
@@ -2068,8 +2724,12 @@ function drawSheep(ctx: CanvasRenderingContext2D, s: Sheep, t: number, i: number
 	// ease the lying down, so it settles rather than drops
 	const r = s.rest * s.rest * (3 - 2 * s.rest);
 	const breathe = Math.sin(t * 1.4 + i * 2) * 0.3 * r;
-	const y = ground - lerp(6.5, 3.6, r) - breathe; // body centre
-	const leg = s.state === 'walk' && r === 0 ? Math.sin(s.step) * 0.9 : 0;
+	// a bouncy run, or a startled jump straight up
+	const running = (s.run ?? 0) > 0;
+	const bounce = running ? Math.abs(Math.sin(s.step * 0.5)) * 1.8 : 0;
+	const jump = s.hop ? Math.sin(Math.PI * (1 - s.hop / SHEEP_HOP)) * 4.5 : 0;
+	const y = ground - lerp(6.5, 3.6, r) - breathe - bounce - jump; // body centre
+	const leg = s.state === 'walk' && r === 0 ? Math.sin(s.step) * (running ? 1.7 : 0.9) : jump > 0.5 ? 0.8 : 0;
 	const face = mixColor(look.figure, look.sheep, 0.2);
 	groundShadow(ctx, s.x, ground, 6);
 	// legs fold away under the body as it lies down
@@ -2080,7 +2740,7 @@ function drawSheep(ctx: CanvasRenderingContext2D, s: Sheep, t: number, i: number
 		ctx.beginPath();
 		for (const [lx, dir] of [[-3.2, 1], [-1.8, -1], [2, 1], [3.4, -1]] as const) {
 			ctx.moveTo(s.x + lx, y + 2);
-			ctx.lineTo(s.x + lx + leg * dir, ground);
+			ctx.lineTo(s.x + lx + leg * dir, Math.min(ground, y + 2 + 4.5));
 		}
 		ctx.stroke();
 	}
@@ -2118,7 +2778,7 @@ function drawSheep(ctx: CanvasRenderingContext2D, s: Sheep, t: number, i: number
 	ctx.restore();
 	// head: up when walking, lowered to the grass when grazing, and when
 	// asleep resting on the ground, tucked in beside the body
-	const graze = s.state === 'graze' ? 1 - r : 0;
+	const graze = s.state === 'graze' && !s.alert ? 1 - r : 0;
 	const hx = s.x + s.dir * lerp(6.2 + graze * 0.6, 5.4, r);
 	const hy = lerp(y - 1.5 + graze * (4 + Math.sin(s.timer * 3) * 0.5), ground - 1.9, r);
 	const tilt = s.dir * lerp(0.35 + graze * 0.5, 0.12, r);

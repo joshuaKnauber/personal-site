@@ -13,7 +13,7 @@
 //   meadow   -50 …    0                  plain meadow foreground at the bottom
 import { GROUND_H, Ground } from './ground';
 import { Planes } from './planes';
-import { CEILING, DEPTH, WORLD_W, focusX, look, parallax, worldScale, type View } from './shared';
+import { CEILING, DEPTH, WORLD_W, focusX, look, parallax, worldScale, type Poke, type View } from './shared';
 import { Space } from './space';
 import { Upper } from './upper';
 
@@ -175,6 +175,7 @@ export function mountWorld(canvas: HTMLCanvasElement, root: HTMLElement) {
 		// where it's safe: space (stars fade out below 1350) and the ground.
 		// The sky layers are cheap and always drawn, so nothing pops in or out.
 		if (v.top > 1300) space.draw(ctx, v);
+		space.drawShooters(ctx); // clicked into the lower night sky too
 		upper.draw(ctx, v);
 		planes.drawBack(ctx, v);
 		if (v.bottom < 900) {
@@ -213,20 +214,30 @@ export function mountWorld(canvas: HTMLCanvasElement, root: HTMLElement) {
 	window.addEventListener('scroll', () => reduceMotion && render(), { passive: true });
 	document.addEventListener('pointerleave', () => (pointer = null));
 
-	// the time machine behind the cabin: the canvas takes no pointer events
-	// (the page sits on top of it), so hit-test it from the document
+	// Things in the scene react to clicks. The canvas takes no pointer events
+	// (the page sits on top of it), so hit-test from the document, front to
+	// back: the ground, the clouds and aircraft, the upper sky, then space.
 	const interactive = (t: EventTarget | null) => t instanceof Element && !!t.closest('a, button, input, textarea, select, label, [role="button"]');
-	const onTardis = (cx: number, cy: number) => {
+	const pick = (cx: number, cy: number): Poke => {
 		const v = view();
-		// a target at least a fingertip wide, however small the box is drawn
-		return ground.hitTardis((cx - offsetX) / scale, cy / scale - v.top + GROUND_H, Math.max(4, 12 / scale));
+		const x = (cx - offsetX) / scale;
+		const alt = v.top - cy / scale;
+		// a target at least a fingertip wide, however small things are drawn
+		const pad = Math.max(4, 12 / scale);
+		const anchor = (v.top - v.bottom) / 2 - DEPTH;
+		return (
+			ground.hit(x, GROUND_H - alt, pad, (i) => parallax(v, anchor, RANGE_DEPTH[i])) ??
+			planes.hit(x, alt, v, pad) ??
+			upper.hit(x, alt, v, pad) ??
+			space.hit(x, alt, v, pad)
+		);
 	};
 	let hovering = false;
 	window.addEventListener(
 		'pointermove',
 		(e) => {
 			pointer = { cx: e.clientX, cy: e.clientY };
-			const hit = !interactive(e.target) && onTardis(e.clientX, e.clientY);
+			const hit = !interactive(e.target) && !!pick(e.clientX, e.clientY);
 			if (hit !== hovering) document.documentElement.style.cursor = (hovering = hit) ? 'pointer' : '';
 		},
 		{ passive: true },
@@ -239,8 +250,11 @@ export function mountWorld(canvas: HTMLCanvasElement, root: HTMLElement) {
 			if (ground.travel()) api.onTravel?.();
 		},
 	};
+	ground.onTravel = () => api.onTravel?.();
 	document.addEventListener('click', (e) => {
-		if (!interactive(e.target) && onTardis(e.clientX, e.clientY)) api.travel();
+		if (interactive(e.target)) return;
+		const v = view();
+		(pick(e.clientX, e.clientY) ?? space.sky((e.clientX - offsetX) / scale, v.top - e.clientY / scale, v))?.();
 	});
 	if (reduceMotion) return api;
 	let last = performance.now();

@@ -68,6 +68,15 @@ export type View = {
  */
 export const parallax = (view: View, anchor: number, p: number) => -(view.cam - anchor) * (1 - p);
 
+/**
+ * What a click on something in the scene does, or null when nothing is there.
+ * Each layer has a hit(...) that hit-tests its own objects, front to back, in
+ * its own coordinates, and returns the action for the first one under the
+ * pointer. The world uses the same test for the hover cursor, so hit() must
+ * not change anything itself: only the returned action may.
+ */
+export type Poke = (() => void) | null;
+
 export interface Layer {
 	update(dt: number, view: View): void;
 	draw(ctx: CanvasRenderingContext2D, view: View): void;
