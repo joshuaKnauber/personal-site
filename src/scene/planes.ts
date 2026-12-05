@@ -1,10 +1,21 @@
-// Planes layer (altitude ~410–1100): towering Ghibli-style cumulus, a banner plane
-// that drops skydivers, a blimp and a paraglider riding thermals.
-import { CREAM, INK, WORLD_W, clamp, cream, lerp, look, mixRgb, parallax, rand, withAlpha, type Look, type View } from './shared';
+// Planes layer (altitude ~410–1100): towering Ghibli-style cumulus, a blimp and
+// a paraglider riding thermals.
+import { WORLD_W, clamp, lerp, look, mixColor, mixRgb, parallax, rand, withAlpha, type Look, type View } from './shared';
+
+/** the sky's colour at an altitude, from the look's gradient */
+function skyAt(alt: number) {
+	const sky = look.sky;
+	if (!sky?.length) return '#8fb0c8';
+	for (let i = 1; i < sky.length; i++) {
+		const [a0, c0] = sky[i - 1];
+		const [a1, c1] = sky[i];
+		if ((alt <= a0 && alt >= a1) || (alt >= a0 && alt <= a1)) return mixColor(c0, c1, (alt - a0) / (a1 - a0 || 1));
+	}
+	return Math.abs(alt - sky[0][0]) < Math.abs(alt - sky[sky.length - 1][0]) ? sky[0][1] : sky[sky.length - 1][1];
+}
 
 const ANCHOR = 760; // camera altitude at which this band sits as authored
 
-type Diver = { x: number; alt: number; vx: number; vy: number; t: number; open: number; seed: number };
 
 // ---------- clouds ----------
 // Ghibli-style cumulus as painted shapes, not stacks of circles. Each cloud is
@@ -408,8 +419,6 @@ export class Planes {
 	].map(([x, alt, w, h, seed]) => ({ x, alt, w, h, seed }));
 	wisps = [[520, 980, 150], [940, 900, 110], [300, 1060, 90], [1180, 1030, 130]].map(([x, alt, w]) => ({ x, alt, w }));
 
-	plane = { x: WORLD_W + 150, alt: 820, speed: 42, dropped: false };
-	divers: Diver[] = [];
 	blimp = { x: 200, alt: 1010 };
 	glider = { a: 0, cx: 330, base: 700 };
 
@@ -431,43 +440,6 @@ export class Planes {
 			w.x += 5 * dt;
 			if (w.x - w.w / 2 > WORLD_W + 20) w.x = -20 - w.w / 2;
 		}
-
-		// banner plane flies right to left and drops two skydivers mid-way
-		const p = this.plane;
-		p.x -= p.speed * dt;
-		p.alt = 820 + Math.sin(this.t * 0.4) * 6;
-		if (!p.dropped && p.x < 880) {
-			p.dropped = true;
-			for (let i = 0; i < 2; i++) {
-				this.divers.push({ x: p.x + 6, alt: p.alt - 4, vx: -p.speed * 0.6, vy: 0, t: -i * 0.7, open: 0, seed: rand(0, 10) });
-			}
-		}
-		if (p.x < -320) {
-			p.x = WORLD_W + rand(200, 900);
-			p.dropped = false;
-		}
-
-		for (const d of this.divers) {
-			d.t += dt;
-			if (d.t < 0) {
-				// still in the plane: ride along
-				d.x = p.x + 6;
-				d.alt = p.alt - 4;
-				continue;
-			}
-			if (d.t < 2.4) {
-				// free fall: accelerate to terminal velocity
-				d.vy = Math.min(60, d.vy + 40 * dt);
-			} else {
-				// canopy opens and slows the fall
-				d.open = Math.min(1, d.open + dt * 2);
-				d.vy = lerp(d.vy, 13, Math.min(1, dt * 2));
-			}
-			d.vx = lerp(d.vx, 6, Math.min(1, dt * 0.8));
-			d.x += d.vx * dt;
-			d.alt -= d.vy * dt;
-		}
-		this.divers = this.divers.filter((d) => d.alt > 430);
 
 		this.blimp.x += 9 * dt;
 		if (this.blimp.x > WORLD_W + 120) this.blimp.x = -120;
@@ -505,11 +477,9 @@ export class Planes {
 		this.drawStratus(ctx, view);
 	}
 
-	/** in front of the cliffs: the framing clouds, then the plane and divers */
+	/** in front of the cliffs: the framing clouds */
 	drawFront(ctx: CanvasRenderingContext2D, view: View) {
 		this.clouds(ctx, view, this.near);
-		this.drawPlane(ctx);
-		for (const d of this.divers) this.drawDiver(ctx, d);
 	}
 
 	drawStratus(ctx: CanvasRenderingContext2D, view: View) {
@@ -543,169 +513,133 @@ export class Planes {
 		ctx.restore();
 	}
 
-	drawPlane(ctx: CanvasRenderingContext2D) {
-		const { x, alt } = this.plane;
-		const y = -alt;
-		const t = this.t;
-		ctx.fillStyle = CREAM;
-		ctx.strokeStyle = CREAM;
-
-		// tow rope + waving banner trailing to the right
-		const bx = x + 46;
-		ctx.lineWidth = 0.6;
-		ctx.beginPath();
-		ctx.moveTo(x + 15, y);
-		ctx.quadraticCurveTo(x + 30, y + 3, bx, y + 1);
-		ctx.stroke();
-		const W = 118;
-		const H = 15;
-		const wave = (u: number) => Math.sin(t * 5 - u * 7) * 2.2 * u;
-		ctx.beginPath();
-		ctx.moveTo(bx, y - H / 2 + wave(0));
-		for (let i = 1; i <= 12; i++) ctx.lineTo(bx + (W * i) / 12, y - H / 2 + wave(i / 12));
-		for (let i = 12; i >= 0; i--) ctx.lineTo(bx + (W * i) / 12, y + H / 2 + wave(i / 12));
-		ctx.fill();
-		ctx.fillStyle = INK;
-		ctx.font = '600 8.5px Satoshi, sans-serif';
-		ctx.textBaseline = 'middle';
-		ctx.textAlign = 'center';
-		ctx.fillText('hello from up here', bx + W / 2, y + 0.5 + wave(0.5));
-
-		// the plane itself, facing left
-		ctx.fillStyle = CREAM;
-		ctx.beginPath();
-		ctx.ellipse(x, y, 16, 3.6, 0, 0, Math.PI * 2); // fuselage
-		ctx.fill();
-		ctx.beginPath(); // tail fin
-		ctx.moveTo(x + 9, y - 2);
-		ctx.lineTo(x + 15, y - 9);
-		ctx.lineTo(x + 17, y - 9);
-		ctx.lineTo(x + 16, y);
-		ctx.fill();
-		ctx.fillRect(x + 10, y - 1, 9, 1.6); // tailplane
-		ctx.beginPath(); // wing, slightly below centre
-		ctx.ellipse(x - 2, y + 1.5, 9, 1.6, 0, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.fillStyle = INK; // cockpit window
-		ctx.beginPath();
-		ctx.ellipse(x - 6, y - 1.6, 2.8, 1.3, 0, 0, Math.PI * 2);
-		ctx.fill();
-		// spinning propeller blur
-		ctx.fillStyle = cream(0.6);
-		ctx.beginPath();
-		ctx.ellipse(x - 17, y, 0.9, 1 + 5 * Math.abs(Math.sin(t * 37)), 0, 0, Math.PI * 2);
-		ctx.fill();
-	}
-
-	drawDiver(ctx: CanvasRenderingContext2D, d: Diver) {
-		if (d.t < 0) return;
-		const x = d.x;
-		const y = -d.alt;
-		const fade = clamp((d.alt - 430) / 60, 0, 1);
-		ctx.globalAlpha = fade;
-		ctx.strokeStyle = CREAM;
-		ctx.fillStyle = CREAM;
-		ctx.lineCap = 'round';
-		ctx.lineWidth = 1.3;
-		if (d.open > 0) {
-			const sway = Math.sin(this.t * 1.4 + d.seed) * 0.15;
-			ctx.save();
-			ctx.translate(x, y);
-			ctx.rotate(sway);
-			const s = d.open;
-			const cy = -20 * s;
-			// canopy: a domed band with cell lines
-			ctx.beginPath();
-			ctx.ellipse(0, cy, 13 * s, 6 * s, 0, Math.PI, 0);
-			ctx.lineTo(10 * s, cy + 1);
-			ctx.quadraticCurveTo(0, cy - 2.5 * s, -10 * s, cy + 1);
-			ctx.closePath();
-			ctx.fill();
-			ctx.lineWidth = 0.5;
-			ctx.beginPath();
-			ctx.moveTo(-10 * s, cy + 1);
-			ctx.lineTo(-1.5, -6);
-			ctx.moveTo(10 * s, cy + 1);
-			ctx.lineTo(1.5, -6);
-			ctx.stroke();
-			ctx.strokeStyle = INK;
-			ctx.beginPath();
-			for (const u of [-0.45, 0, 0.45]) {
-				ctx.moveTo(u * 13 * s, cy - 5.5 * s * Math.cos(u));
-				ctx.lineTo(u * 10 * s, cy + 0.5);
-			}
-			ctx.stroke();
-			ctx.strokeStyle = CREAM;
-			ctx.lineWidth = 1.3;
-			// jumper hanging below
-			ctx.beginPath();
-			ctx.arc(0, -4.5, 1.7, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.beginPath();
-			ctx.moveTo(0, -3);
-			ctx.lineTo(0, 1.5);
-			ctx.moveTo(0, 1.5);
-			ctx.lineTo(-1.2, 4.5);
-			ctx.moveTo(0, 1.5);
-			ctx.lineTo(1.2, 4.5);
-			ctx.moveTo(-1.5, -6);
-			ctx.lineTo(0, -2);
-			ctx.lineTo(1.5, -6);
-			ctx.stroke();
-			ctx.restore();
-		} else {
-			// spread-eagle free fall, tumbling slightly
-			ctx.save();
-			ctx.translate(x, y);
-			ctx.rotate(Math.sin(this.t * 2 + d.seed) * 0.2);
-			ctx.beginPath();
-			ctx.arc(-3.5, 0, 1.7, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.beginPath();
-			ctx.moveTo(-2, 0);
-			ctx.lineTo(2.5, 0);
-			ctx.moveTo(-1.5, 0);
-			ctx.lineTo(-2.5, -3.5);
-			ctx.moveTo(-1.5, 0);
-			ctx.lineTo(-2.5, 3.5);
-			ctx.moveTo(2.5, 0);
-			ctx.lineTo(5, -2.5);
-			ctx.moveTo(2.5, 0);
-			ctx.lineTo(5, 2.5);
-			ctx.stroke();
-			ctx.restore();
-		}
-		ctx.globalAlpha = 1;
-	}
-
+	/**
+	 * A zeppelin, painted flat: a long canvas envelope with a round nose and a
+	 * tapering tail, a hard-edged band of shade along its underside and a strip
+	 * of light along the top, faint ribs, cross-shaped tail fins with a band of
+	 * colour, a gondola slung underneath (lit at night) and an engine with a
+	 * turning propeller. Softened towards the sky around it, as it's far off.
+	 */
 	drawBlimp(ctx: CanvasRenderingContext2D) {
 		const { x, alt } = this.blimp;
-		const y = -alt + Math.sin(this.t * 0.3) * 3;
-		ctx.fillStyle = mixRgb(0.62);
-		ctx.beginPath(); // fins
-		ctx.moveTo(x - 30, y - 2);
-		ctx.lineTo(x - 46, y - 14);
-		ctx.lineTo(x - 50, y - 14);
-		ctx.lineTo(x - 46, y);
-		ctx.lineTo(x - 50, y + 14);
-		ctx.lineTo(x - 46, y + 14);
-		ctx.lineTo(x - 30, y + 2);
+		const t = this.t;
+		const y = -alt + Math.sin(t * 0.3) * 3;
+		const dark = look.stars ?? 0;
+		const air = skyAt(alt);
+		const far = (c: string, k = 0.18) => mixColor(c, air, k);
+		const canvas = far(mixColor('#e8dcc2', '#6d6f86', dark * 0.6));
+		const shade = far(mixColor('#a99f95', '#2a2c48', dark * 0.6));
+		const lit = far(mixColor('#fbf3df', '#9aa0c0', dark * 0.6), 0.2);
+		const trim = far(mixColor(look.balloon, '#3a3550', dark * 0.5));
+		const metal = far(mixColor('#5d5a66', '#1e2036', dark * 0.5));
+		const H = 11; // half the envelope's height
+		const NOSE = 50;
+		const TAIL = 58;
+		/** half-height of the envelope at dx along it */
+		const r = (dx: number) =>
+			dx >= 0 ? H * Math.sqrt(Math.max(0, 1 - (dx / NOSE) ** 2)) : Math.max(1.2, H * Math.pow(Math.max(0, 1 - (-dx / TAIL) ** 2.2), 0.7));
+		const xs: number[] = [];
+		for (let i = 0; i <= 48; i++) xs.push(-TAIL + ((NOSE + TAIL) * (1 - Math.cos((Math.PI * i) / 48))) / 2);
+
+		ctx.save();
+		ctx.translate(x, y);
+		ctx.rotate(Math.sin(t * 0.3 + 1) * 0.015);
+
+		// tail fins, one up and one down: swept back, a rounded tip, and a band of colour
+		for (const dir of [-1, 1]) {
+			const f = new Path2D();
+			f.moveTo(-TAIL + 20, dir * (r(-TAIL + 20) - 1));
+			f.lineTo(-TAIL + 6, dir * 10);
+			f.quadraticCurveTo(-TAIL + 2.5, dir * 11.5, -TAIL, dir * 10);
+			f.lineTo(-TAIL - 0.5, 0);
+			f.closePath();
+			ctx.fillStyle = dir < 0 ? canvas : shade;
+			ctx.fill(f);
+			ctx.save();
+			ctx.clip(f);
+			ctx.fillStyle = trim;
+			ctx.fillRect(-TAIL + 3.5, -14, 3, 28);
+			ctx.restore();
+		}
+
+		// envelope
+		const body = new Path2D();
+		xs.forEach((dx, i) => (i ? body.lineTo(dx, -r(dx)) : body.moveTo(dx, -r(dx))));
+		for (let i = xs.length - 1; i >= 0; i--) body.lineTo(xs[i], r(xs[i]));
+		body.closePath();
+		ctx.fillStyle = canvas;
+		ctx.fill(body);
+		ctx.save();
+		ctx.clip(body);
+		// underside in shade: a flat band whose top edge follows the envelope's curve
+		ctx.fillStyle = shade;
+		ctx.beginPath();
+		xs.forEach((dx, i) => (i ? ctx.lineTo(dx, r(dx) * 0.3) : ctx.moveTo(dx, r(dx) * 0.3)));
+		ctx.lineTo(NOSE + 2, H + 2);
+		ctx.lineTo(-TAIL - 2, H + 2);
+		ctx.closePath();
 		ctx.fill();
-		ctx.beginPath(); // envelope
-		ctx.ellipse(x, y, 44, 12, 0, 0, Math.PI * 2);
+		// light along the top
+		ctx.fillStyle = lit;
+		ctx.beginPath();
+		const span = xs.filter((dx) => dx > -TAIL * 0.7 && dx < NOSE * 0.85);
+		span.forEach((dx, i) => (i ? ctx.lineTo(dx, -r(dx) * 0.98) : ctx.moveTo(dx, -r(dx) * 0.98)));
+		// tapering to nothing at both ends
+		for (let i = span.length - 1; i >= 0; i--) ctx.lineTo(span[i], -r(span[i]) * (0.98 - 0.36 * Math.sin((Math.PI * i) / (span.length - 1))));
+		ctx.closePath();
 		ctx.fill();
-		ctx.fillRect(x - 6, y + 11, 13, 4.5); // gondola
-		ctx.strokeStyle = INK;
-		ctx.globalAlpha = 0.5;
-		ctx.lineWidth = 0.8;
-		ctx.beginPath(); // panel seams
-		ctx.ellipse(x, y, 44, 4, 0, Math.PI * 0.08, Math.PI * 0.92);
-		ctx.moveTo(x + 14, y - 11.3);
-		ctx.quadraticCurveTo(x + 20, y, x + 14, y + 11.3);
-		ctx.moveTo(x - 14, y - 11.3);
-		ctx.quadraticCurveTo(x - 8, y, x - 14, y + 11.3);
+		// ribs round the hull, and a seam along it
+		ctx.strokeStyle = withAlpha(shade, 0.55);
+		ctx.lineWidth = 0.4;
+		ctx.beginPath();
+		for (let dx = -TAIL + 10; dx < NOSE - 4; dx += 9) {
+			const rr = r(dx);
+			ctx.moveTo(dx, -rr);
+			ctx.quadraticCurveTo(dx + 2.5, 0, dx, rr);
+		}
+		xs.forEach((dx, i) => (i ? ctx.lineTo(dx, -r(dx) * 0.08) : ctx.moveTo(dx, -r(dx) * 0.08)));
 		ctx.stroke();
+		ctx.restore();
+		// a darker cap on the nose
+		ctx.fillStyle = shade;
+		ctx.beginPath();
+		ctx.ellipse(NOSE - 1.2, 0, 1.6, r(NOSE - 1.6), 0, -Math.PI / 2, Math.PI / 2);
+		ctx.fill();
+
+		// the gondola, on two struts
+		ctx.strokeStyle = metal;
+		ctx.lineWidth = 0.5;
+		ctx.beginPath();
+		ctx.moveTo(-2, H - 0.6);
+		ctx.lineTo(-1, H + 1.6);
+		ctx.moveTo(10, H - 1.2);
+		ctx.lineTo(9, H + 1.6);
+		ctx.stroke();
+		ctx.fillStyle = shade;
+		ctx.beginPath();
+		ctx.moveTo(-6, H + 1.5);
+		ctx.lineTo(13, H + 1.5);
+		ctx.quadraticCurveTo(15.5, H + 1.5, 14.5, H + 3.8);
+		ctx.quadraticCurveTo(13.5, H + 5.4, 11, H + 5.4);
+		ctx.lineTo(-4, H + 5.4);
+		ctx.quadraticCurveTo(-6.5, H + 5.4, -6, H + 1.5);
+		ctx.fill();
+		const win = dark > 0.3 ? look.window : far('#dfe6ea', 0.15);
+		ctx.fillStyle = win;
+		ctx.globalAlpha = dark > 0.3 ? 0.9 : 0.8;
+		for (let wx = -4; wx < 12; wx += 2.6) ctx.fillRect(wx, H + 2.4, 1.5, 1.4);
 		ctx.globalAlpha = 1;
+
+		// an engine pod behind the gondola, its propeller a turning blur
+		ctx.fillStyle = metal;
+		ctx.beginPath();
+		ctx.ellipse(-18, H * 0.9 + 1, 3.2, 1.3, 0, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.fillStyle = withAlpha(metal, 0.45);
+		ctx.beginPath();
+		ctx.ellipse(-21.6, H * 0.9 + 1, 0.5, 2.6 * Math.abs(Math.sin(t * 9)) + 0.6, 0, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.restore();
 	}
 
 	drawGlider(ctx: CanvasRenderingContext2D) {

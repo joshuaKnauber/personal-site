@@ -9,8 +9,26 @@ export const WORLD_W = 1440;
 export const CEILING = 3400;
 /** Plain meadow below altitude 0 that closes off the page. */
 export const DEPTH = 50;
-/** Narrower screens than this scale crop the sides instead of shrinking. */
-export const MIN_SCALE = 0.55;
+/**
+ * How the world fits the screen. Wide screens show all 1440 units. Narrower
+ * ones crop the sides, but never shrink the world below MAX_ZOOM, and a phone
+ * is zoomed in until it shows PHONE_VIEW units across, so the scene and the
+ * text stay a readable size. (World.astro mirrors this in CSS as --u.)
+ */
+export const PHONE_VIEW = 620;
+export const MAX_ZOOM = 0.75;
+export const worldScale = (w: number) => Math.max(w / WORLD_W, Math.min(MAX_ZOOM, w / PHONE_VIEW));
+/**
+ * The world x a cropped view centres on: the middle when little is cropped,
+ * moving over to the cabin side of the valley as the view narrows, so the
+ * cabin, its time machine and the people on the hill stay in the picture.
+ */
+const FOCUS_X = 930;
+export const focusX = (visible: number) => {
+	const k = Math.min(1, Math.max(0, (WORLD_W - visible) / (WORLD_W - PHONE_VIEW)));
+	const f = WORLD_W / 2 + (FOCUS_X - WORLD_W / 2) * k;
+	return Math.min(WORLD_W - visible / 2, Math.max(visible / 2, f));
+};
 
 export const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;

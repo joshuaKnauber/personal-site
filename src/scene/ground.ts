@@ -1324,9 +1324,21 @@ export class Ground {
 			if (s.state === 'walk') {
 				s.x += s.dir * 5 * dt;
 				s.step += dt * 9;
-				if (s.x < 360 || s.x > 600) s.dir *= -1;
+				if (s.x < this.pasture[0]) s.dir = 1;
+				if (s.x > this.pasture[1]) s.dir = -1;
 			}
 		}
+	}
+
+	/** where the sheep wander: left of the valley, or in view on a narrow screen */
+	pasture: [number, number] = [360, 600];
+	fit(left: number, right: number) {
+		const p: [number, number] = left > 330 ? [left + 30, Math.min(840, left + 240)] : [360, 600];
+		if (right - left < 200) return;
+		const moved = p[0] !== this.pasture[0];
+		this.pasture = p;
+		// spread them out over the new pasture
+		if (moved) this.sheep.forEach((s, i) => (s.x = lerp(p[0] + 10, p[1] - 10, (i + 0.5) / this.sheep.length)));
 	}
 
 	/** set the box off on a trip, if it's home; true if it went */
@@ -1337,11 +1349,11 @@ export class Ground {
 		return true;
 	}
 
-	/** is (x, y), in the ground's units, on the box (while it's home)? */
-	hitTardis(x: number, y: number) {
+	/** is (x, y), in the ground's units, on the box (while it's home)? pad widens the target */
+	hitTardis(x: number, y: number, pad = 4) {
 		if (this.tardis.phase !== 'idle') return false;
 		const base = ridgeY(TARDIS.x) + 1;
-		return Math.abs(x - TARDIS.x) < TARDIS.w * 0.5 + 4 && y > base - TARDIS.h - 6 && y < base + 2;
+		return Math.abs(x - TARDIS.x) < TARDIS.w * 0.5 + pad && y > base - TARDIS.h - pad - 2 && y < base + pad / 2;
 	}
 
 	/** shift(i) moves distant range i vertically, for depth on scroll */

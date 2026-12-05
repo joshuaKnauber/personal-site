@@ -3,13 +3,13 @@
 // sky and the planes, to the meadow at the bottom. It has a fixed height in
 // world units; page content goes inside it, placed at altitudes with <At>.
 // See src/scene/world.ts.
-import { CEILING, DEPTH, MIN_SCALE, WORLD_W } from '../scene/shared';
+import { CEILING, DEPTH, MAX_ZOOM, PHONE_VIEW, WORLD_W } from '../scene/shared';
 ---
 
 <div
 	data-world-root
 	class="relative w-full"
-	style={`--u: max(calc(100vw / ${WORLD_W}), ${MIN_SCALE}px); height: calc(var(--u) * ${CEILING + DEPTH});`}
+	style={`--u: max(calc(100vw / ${WORLD_W}), min(${MAX_ZOOM}px, calc(100vw / ${PHONE_VIEW}))); height: calc(var(--u) * ${CEILING + DEPTH});`}
 >
 	<canvas data-world aria-hidden="true" class="fixed inset-0 z-0 w-full h-full pointer-events-none"></canvas>
 	<slot />

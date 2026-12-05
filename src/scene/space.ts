@@ -161,7 +161,10 @@ export class Space {
 		const st = this.at(view, span, 0.86, 0.5);
 		this.drawStation(ctx, st.x, -st.alt);
 
-		const fl = this.at(view, span, 0.12, 0.66);
+		// on a narrow screen the text runs edge to edge, so the drifter keeps to
+		// the empty sky between the intro and the projects instead
+		const narrow = view.right - view.left < 900;
+		const fl = narrow ? this.at(view, span, 0.3, 0.42) : this.at(view, span, 0.12, 0.66);
 		this.drawAstronaut(ctx, fl.x + Math.sin(t * 0.07) * 25, -(fl.alt + Math.sin(t * 0.05) * 20), t * 0.14, 0.5, Math.sin(t * 0.9));
 
 		const u = this.at(view, span, this.ufo.x, this.ufo.alt);

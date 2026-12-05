@@ -236,12 +236,17 @@ const projectSchema = PROJECTS.map((p) => ({
 			e.preventDefault();
 			document.getElementById('projects')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
 		});
+		const projects = document.getElementById('projects');
 		const fade = () => {
-			const o = Math.max(0, 1 - scrollY / 160);
+			// no need to point at the projects when they're already on screen
+			// (on a phone they can be, from the start)
+			const seen = projects ? projects.getBoundingClientRect().top < innerHeight - 20 : false;
+			const o = seen ? 0 : Math.max(0, 1 - scrollY / 160);
 			hint.style.opacity = String(o);
 			hint.style.pointerEvents = o < 0.1 ? 'none' : '';
 		};
 		addEventListener('scroll', fade, { passive: true });
+		addEventListener('resize', fade);
 		fade();
 	});
 </script>

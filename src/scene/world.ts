@@ -8,12 +8,12 @@
 //
 //   space   1650 … CEILING              stars, moon, station, astronauts
 //   upper   1100 … 1650                  aurora, airliner, weather balloon
-//   planes   410 … 1100                  clouds, banner plane, blimp, glider
+//   planes   410 … 1100                  clouds, blimp, glider
 //   ground     0 …  410                  mountains, meadow, cabin
 //   meadow   -50 …    0                  plain meadow foreground at the bottom
 import { GROUND_H, Ground } from './ground';
 import { Planes } from './planes';
-import { CEILING, DEPTH, MIN_SCALE, WORLD_W, look, parallax, type View } from './shared';
+import { CEILING, DEPTH, WORLD_W, focusX, look, parallax, worldScale, type View } from './shared';
 import { Space } from './space';
 import { Upper } from './upper';
 
@@ -82,8 +82,10 @@ export function mountWorld(canvas: HTMLCanvasElement, root: HTMLElement) {
 
 	const layout = () => {
 		const w = window.innerWidth;
-		scale = Math.max(w / WORLD_W, MIN_SCALE);
-		offsetX = (w - WORLD_W * scale) / 2;
+		scale = worldScale(w);
+		offsetX = w / 2 - focusX(w / scale) * scale;
+		// on a narrow screen the sheep graze where they can be seen
+		ground.fit(-offsetX / scale, (w - offsetX) / scale);
 		dpr = window.devicePixelRatio || 1;
 		canvas.width = Math.round(w * dpr);
 		canvas.height = Math.round(window.innerHeight * dpr);
@@ -216,7 +218,8 @@ export function mountWorld(canvas: HTMLCanvasElement, root: HTMLElement) {
 	const interactive = (t: EventTarget | null) => t instanceof Element && !!t.closest('a, button, input, textarea, select, label, [role="button"]');
 	const onTardis = (cx: number, cy: number) => {
 		const v = view();
-		return ground.hitTardis((cx - offsetX) / scale, cy / scale - v.top + GROUND_H);
+		// a target at least a fingertip wide, however small the box is drawn
+		return ground.hitTardis((cx - offsetX) / scale, cy / scale - v.top + GROUND_H, Math.max(4, 12 / scale));
 	};
 	let hovering = false;
 	window.addEventListener(
