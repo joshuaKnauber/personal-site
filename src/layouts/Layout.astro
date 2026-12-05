@@ -1,20 +1,86 @@
 ---
 import '../styles/global.css';
+import AgentationToolbar from '../components/AgentationToolbar';
+import { SITE, PERSON, SOCIALS, abs } from '../data/site';
+
+interface Props {
+	/** page title; the site name is appended unless this is the site name */
+	title?: string;
+	description?: string;
+	/** extra schema.org nodes for this page, joined with the site's own */
+	schema?: Record<string, unknown>[];
+}
+const { title, description = SITE.description, schema = [] } = Astro.props;
+const fullTitle = title ? `${title} · ${SITE.name}` : `${SITE.name} · Software Engineer`;
+const canonical = abs(Astro.url.pathname);
+const image = abs(SITE.image);
+
+// Structured data: who the site is about, and the site itself. Pages add
+// their own nodes (projects) that refer back to these by @id.
+const personId = `${SITE.url}/#person`;
+const jsonLd = {
+	'@context': 'https://schema.org',
+	'@graph': [
+		{
+			'@type': 'Person',
+			'@id': personId,
+			name: PERSON.name,
+			url: SITE.url,
+			image: abs(PERSON.image),
+			jobTitle: PERSON.jobTitle,
+			worksFor: { '@type': 'Organization', name: PERSON.worksFor },
+			email: `mailto:${PERSON.email}`,
+			sameAs: SOCIALS.map((s) => s.url),
+		},
+		{
+			'@type': 'WebSite',
+			'@id': `${SITE.url}/#website`,
+			url: SITE.url,
+			name: SITE.name,
+			description: SITE.description,
+			inLanguage: 'en',
+			publisher: { '@id': personId },
+		},
+		...schema,
+	],
+};
 ---
 
 <!doctype html>
 <html lang="en">
 	<head>
 		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{fullTitle}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={canonical} />
+		<meta name="author" content={PERSON.name} />
+		<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+		<meta name="theme-color" content="#0f0f0f" />
 		<link rel="icon" type="image/x-icon" href="/favicon.ico" />
+		<link rel="sitemap" type="application/xml" href="/sitemap.xml" />
 		<meta name="generator" content={Astro.generator} />
 
-		<meta property="og:title" content="Joshua Knauber" />
+		<!-- link previews -->
 		<meta property="og:type" content="website" />
-		<meta property="og:url" content="https://joshuaknauber.com" />
-		<meta property="og:image" content="https://joshuaknauber.com/og.jpg" />
-		<meta property="og:description" content="Personal website of Joshua Knauber" />
+		<meta property="og:site_name" content={SITE.name} />
+		<meta property="og:title" content={fullTitle} />
+		<meta property="og:description" content={description} />
+		<meta property="og:url" content={canonical} />
+		<meta property="og:image" content={image} />
+		<meta property="og:image:width" content={String(SITE.imageWidth)} />
+		<meta property="og:image:height" content={String(SITE.imageHeight)} />
+		<meta property="og:image:alt" content={SITE.name} />
+		<meta property="og:locale" content={SITE.locale} />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:site" content={PERSON.twitter} />
+		<meta name="twitter:creator" content={PERSON.twitter} />
+		<meta name="twitter:title" content={fullTitle} />
+		<meta name="twitter:description" content={description} />
+		<meta name="twitter:image" content={image} />
+
+		<!-- structured data, for search engines and answer engines -->
+		<script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
 
 		<link
 		rel="stylesheet"
@@ -27,10 +93,10 @@ import '../styles/global.css';
 		href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/fill/style.css"
 		/>
 
-		<title>Joshua Knauber</title>
 	</head>
 	<body class="font-satoshi">
 		<slot />
+		{import.meta.env.DEV && <AgentationToolbar client:only="react" />}
 	</body>
 </html>
 
@@ -39,6 +105,12 @@ import '../styles/global.css';
 	body {
 		margin: 0;
 		width: 100%;
+	}
+	html {
 		height: 100%;
+	}
+	/* min-height (not height) so the texture overlay covers the full scroll height */
+	body {
+		min-height: 100%;
 	}
 </style>

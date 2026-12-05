@@ -26,119 +26,352 @@ body {
     background-color: var(--color-indigo-700);
 }
 
-/* Contact pill group */
-.contact-link {
-    transition: all 170ms ease-in-out;
-    border-top-left-radius: 0px;
-    border-top-right-radius: 0px;
-    border-bottom-left-radius: 0px;
-    border-bottom-right-radius: 0px;
-    will-change: border-radius, translate;
+/* Intro entrance: a slow, soft rise out of a blur, one line after another
+   (each element sets its delay in --d). Held until the page marks itself
+   ready, so the font has loaded before anything moves. */
+.intro-in {
+    animation: intro-in 900ms cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) both;
+    animation-play-state: paused;
+}
+html[data-ready] .intro-in {
+    animation-play-state: running;
+}
+@keyframes intro-in {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+        filter: blur(6px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .intro-in { animation-name: intro-fade; animation-duration: 400ms; }
+}
+@keyframes intro-fade {
+    from { opacity: 0; }
+}
+
+/* Social links: quiet icons that brighten on hover */
+.social {
+    cursor: pointer;
+    transition: color 150ms ease-out;
+}
+.social:hover,
+.social:focus-visible {
+    color: rgb(255 255 255 / 0.85);
+}
+
+/* Email "launch": the two icons stack in one cell; the check starts hidden */
+.email-launch {
+    position: relative;
+    display: grid;
+}
+.email-launch > i {
+    grid-area: 1 / 1;
+    display: block;
+}
+.email-launch [data-check] {
+    opacity: 0;
+    color: rgb(255 255 255 / 0.9);
+}
+.email-ring,
+.email-dust,
+.email-spark {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    pointer-events: none;
+}
+.email-ring {
+    width: 1em;
+    height: 1em;
+    margin: -0.5em 0 0 -0.5em;
+    border: 1px solid rgb(236 231 218 / 0.7);
+    border-radius: 999px;
+}
+.email-dust {
+    width: 2px;
+    height: 2px;
+    border-radius: 999px;
+    background: #ece7da;
+}
+.email-spark {
+    font-size: 8px;
+    line-height: 1;
+    color: #ece7da;
+}
+
+/* the envelope in flight, and its trail, live on the page above everything */
+.email-rocket {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 60;
+    pointer-events: none;
+    color: rgb(255 255 255 / 0.85);
+    will-change: transform;
+}
+.email-trail {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 59;
+}
+
+/* Projects: one sentence, each name a link led by its little drawing.
+   The drawing has a small motion that plays while its link is hovered. */
+.project-link {
+    color: rgb(255 255 255 / 0.9);
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: rgb(255 255 255 / 0.2);
+    text-underline-offset: 5px;
+    text-decoration-thickness: 1px;
+    transition: color 150ms ease-out, text-decoration-color 150ms ease-out;
+}
+.project-link:hover,
+.project-link:focus-visible {
+    color: #fff;
+    text-decoration-color: rgb(255 255 255 / 0.7);
+}
+.project-icon {
+    display: inline-block;
+    width: 1.3em;
+    height: 1.13em;
+    margin-right: 0.25em;
+    vertical-align: -0.22em;
+    overflow: hidden;
+    color: #ece7da;
+}
+.project-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    transform: scale(1.6); /* zoom past the drawing's margins so it fills the icon */
+}
+
+/* Contact sentence: same links as the projects, led by the social icons */
+.contact-icon {
+    margin-right: 0.25em;
+    font-size: 0.95em;
+    vertical-align: -0.1em;
+    color: #ece7da;
+}
+.contact-icon-only {
+    margin-right: 0;
+}
+.contact-email {
+    font: inherit;
     cursor: pointer;
 }
-.contact-link:not(:nth-child(1)) {
-    margin-left: -1px;
+/* the envelope and the check share one cell, like the button up top */
+.contact-email-icon {
+    position: relative;
+    display: inline-grid;
+    margin-right: 0.25em;
+    font-size: 0.95em;
+    vertical-align: -0.1em;
+    color: #ece7da;
+}
+.contact-email-icon > i {
+    grid-area: 1 / 1;
+}
+.contact-email-icon [data-check] {
+    opacity: 0;
 }
 
-/* Base rounding */
-#contact-1 {
-    border-top-left-radius: 20px;
-    border-bottom-left-radius: 20px;
+/* chopstick: the widget's bars bob */
+.art-bars rect {
+    transform-box: fill-box;
+    transform-origin: bottom;
 }
-#contact-4 {
-    border-top-right-radius: 20px;
-    border-bottom-right-radius: 20px;
+.project-link:hover .art-bars rect {
+    animation: art-bar 900ms ease-in-out infinite alternate;
 }
-
-/* Hover effects on desktop */
-@media (min-width: 48rem) {
-    .contact-link:hover {
-        box-shadow: inset 0 0 0 1px rgb(40, 40, 40);
-    }
-
-    #contact-1:hover {
-        border-top-right-radius: 20px;
-        border-bottom-right-radius: 20px;
-    }
-    .contact-links:has(#contact-1:hover) > #contact-2 {
-        border-top-left-radius: 20px;
-        border-bottom-left-radius: 20px;
-        translate: 8px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-1:hover) > #contact-3 {
-        translate: 8px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-1:hover) > #contact-4 {
-        translate: 8px;
-        filter: blur(1px)
-    }
-    /* --- */
-    #contact-2:hover {
-        border-radius: 20px;
-    }
-    .contact-links:has(#contact-2:hover) > #contact-1 {
-        translate: -8px;
-        border-top-right-radius: 20px;
-        border-bottom-right-radius: 20px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-2:hover) > #contact-3 {
-        translate: 8px;
-        border-top-left-radius: 20px;
-        border-bottom-left-radius: 20px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-2:hover) > #contact-4 {
-        translate: 8px;
-        filter: blur(1px)
-    }
-    /* --- */
-    #contact-3:hover {
-        border-radius: 20px;
-    }
-    .contact-links:has(#contact-3:hover) > #contact-2 {
-        translate: -8px;
-        border-top-right-radius: 20px;
-        border-bottom-right-radius: 20px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-3:hover) > #contact-1 {
-        translate: -8px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-3:hover) > #contact-4 {
-        translate: 8px;
-        border-top-left-radius: 20px;
-        border-bottom-left-radius: 20px;
-        filter: blur(1px)
-    }
-    /* --- */
-    #contact-4:hover {
-        border-top-left-radius: 20px;
-        border-bottom-left-radius: 20px;
-    }
-    .contact-links:has(#contact-4:hover) > #contact-3 {
-        translate: -8px;
-        border-top-right-radius: 20px;
-        border-bottom-right-radius: 20px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-4:hover) > #contact-2 {
-        translate: -8px;
-        filter: blur(1px)
-    }
-    .contact-links:has(#contact-4:hover) > #contact-1 {
-        translate: -8px;
-        filter: blur(1px)
-    }
+.project-link:hover .art-bars rect:nth-child(2) { animation-delay: -300ms; }
+.project-link:hover .art-bars rect:nth-child(3) { animation-delay: -600ms; }
+.project-link:hover .art-bars rect:nth-child(4) { animation-delay: -150ms; }
+@keyframes art-bar {
+    to { transform: scaleY(0.45); }
+}
+/* valv: the valve wheel turns */
+.art-wheel {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 900ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.project-link:hover .art-wheel { transform: rotate(180deg); }
+/* breadcrumb and scripting nodes: the trail and the wires flow */
+.art-flow { stroke-dasharray: 6 4; }
+.project-link:hover .art-march { animation: art-dash 700ms linear infinite; }
+.project-link:hover .art-flow { animation: art-wire 600ms linear infinite; }
+@keyframes art-dash {
+    to { stroke-dashoffset: -8; } /* one dash period, so the loop is seamless */
+}
+@keyframes art-wire {
+    to { stroke-dashoffset: -10; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .project-link .art-bars rect,
+    .project-link .art-march,
+    .project-link .art-flow { animation: none !important; }
+    .art-wheel { transition: none; }
 }
 
-/* Copy animation */
-#contact-4[data-copied="true"] .ph-envelope-simple {
-    scale: 0;
+/* Projects hint: the four project illustrations in miniature at the bottom
+   of the first screen, rippling downward, with a caret below */
+.projects-hint {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    z-index: 40;
+    transform: translateX(-50%);
+    transition: opacity 200ms ease-out;
 }
-#contact-4[data-copied="true"] .ph-check {
-    scale: 1;
+.projects-hint-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    animation: projects-hint-in 600ms cubic-bezier(0.22, 1, 0.36, 1) 1100ms both;
+    animation-play-state: paused; /* runs with the intro, after it */
 }
+html[data-ready] .projects-hint-inner {
+    animation-play-state: running;
+}
+@keyframes projects-hint-in {
+    from { opacity: 0; transform: translateY(6px); }
+}
+.projects-hint-row {
+    display: flex;
+    gap: 6px;
+}
+.projects-hint-tile {
+    width: 36px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(15 15 15 / 0.6);
+    overflow: hidden;
+    color: #ece7da;
+    animation: projects-hint-wave 2.4s ease-in-out calc(var(--i) * 140ms) infinite;
+    transition: border-color 200ms ease-out;
+}
+.projects-hint-tile svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.projects-hint:hover .projects-hint-tile,
+.projects-hint:focus-visible .projects-hint-tile {
+    border-color: rgb(255 255 255 / 0.25);
+}
+@keyframes projects-hint-wave {
+    0%, 40%, 100% { transform: translateY(0); }
+    20% { transform: translateY(4px); }
+}
+.projects-hint-caret {
+    font-size: 13px;
+    color: rgb(255 255 255 / 0.4);
+    transition: color 150ms ease-out;
+}
+.projects-hint:hover .projects-hint-caret,
+.projects-hint:focus-visible .projects-hint-caret {
+    color: rgb(255 255 255 / 0.85);
+}
+@media (prefers-reduced-motion: reduce) {
+    .projects-hint-tile { animation: none; }
+    .projects-hint-inner { animation-duration: 1ms; }
+}
+
+html {
+    scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+}
+
+/* Time of day: a small dial in the corner. A notched track; the fill runs up
+   to the thumb, and the name of the nearest time sits beside it. */
+.time-dial {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px 8px 12px;
+    border-radius: 999px;
+    background: rgb(15 15 15 / 0.45);
+    border: 1px solid rgb(255 255 255 / 0.1);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: rgb(255 255 255 / 0.85);
+    font-size: 13px;
+}
+.time-dial[hidden] { display: none; }
+.time-icon { font-size: 16px; }
+.time-label {
+    width: 5.5em;
+    font-variant-numeric: tabular-nums;
+}
+.time-track {
+    --thumb: 14px;
+    position: relative;
+    width: 150px;
+    height: 20px;
+}
+.time-notch {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--i));
+    width: 4px;
+    height: 4px;
+    margin: -2px 0 0 -2px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.45);
+    pointer-events: none;
+}
+.time-track input {
+    --fill: 0%;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+}
+.time-track input::-webkit-slider-runnable-track {
+    height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(to right, rgb(255 255 255 / 0.5) var(--fill), rgb(255 255 255 / 0.15) var(--fill));
+}
+.time-track input::-moz-range-track {
+    height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(to right, rgb(255 255 255 / 0.5) var(--fill), rgb(255 255 255 / 0.15) var(--fill));
+}
+.time-track input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: calc(1px - var(--thumb) / 2);
+    border-radius: 999px;
+    background: #ece7da;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.time-track input::-moz-range-thumb {
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 0;
+    border-radius: 999px;
+    background: #ece7da;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+.time-track input:active::-webkit-slider-thumb { transform: scale(1.15); }
+.time-track input:focus-visible { outline: none; }
+.time-track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.35); }
+.time-track input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.35); }

@@ -1,95 +1,247 @@
 ---
-import Project from '../components/Project.astro';
 import Layout from '../layouts/Layout.astro';
+import World from '../components/World.astro';
+import At from '../components/At.astro';
+import ProjectArt from '../components/ProjectArt.astro';
+import { CEILING } from '../scene/shared';
+import { PROJECTS, SITE } from '../data/site';
+
+// the projects, as structured data that points back to their maker
+const projectSchema = PROJECTS.map((p) => ({
+	'@type': 'CreativeWork',
+	name: p.title,
+	url: p.url,
+	description: p.description,
+	creator: { '@id': `${SITE.url}/#person` },
+}));
 ---
 
-<Layout>
-	<div class="w-full max-w-4xl mx-auto py-8 md:py-28 px-6 md:px-32 flex flex-col gap-20 md:gap-24">
+<Layout schema={[{ '@type': 'ProfilePage', '@id': `${SITE.url}/#profile`, url: SITE.url, mainEntity: { '@id': `${SITE.url}/#person` } }, ...projectSchema]}>
+	<h1 class="sr-only">Joshua Knauber, software engineer</h1>
+	<World>
+		<At alt={CEILING - 380}>
+			<div class="w-full max-w-4xl mx-auto px-6 md:px-32">
+				<div class="flex flex-col">
 
-		<div class="flex flex-col gap-10">
-
-			<div class="flex flex-row items-center justify-between">
-				<div class="flex flex-row items-center gap-5">
-					<img src="/profile.jpg" class="size-14 rounded-3xl"/>
-					<h1 class="font-medium text-lg">Joshua Knauber</h1>
-				</div>
-			</div>
-
-			<div class="flex flex-col gap-4">
-				<p class="text-white/80 motion-preset-blur-down-lg motion-delay-100 motion-duration-300 text-justify">Hey, I'm Joshua. I am a <b class="text-white">Product Engineer</b> currently working at <b class="text-white">Tesla</b>.</p>
-				<div class="contact-links w-full md:w-fit flex flex-row flex-wrap motion-preset-blur-down-md motion-delay-200 motion-duration-300">
-					<a id="contact-1" href="https://github.com/joshuaKnauber/" target="_blank" rel="noreferrer noopener" class="contact-link bg-neutral-900 flex justify-center flex-1 md:w-12 py-3 md:py-2">
-						<i class="ph ph-github-logo text-md"/>
-					</a>
-					<a id="contact-2" href="https://www.linkedin.com/in/joshua-knauber-410b31221/" target="_blank" rel="noreferrer noopener" class="contact-link bg-neutral-900 flex justify-center flex-1 md:w-12 py-3 md:py-2">
-						<i class="ph ph-linkedin-logo text-md"/>
-					</a>
-					<a id="contact-3" href="https://twitter.com/joshuaKnauber" target="_blank" rel="noreferrer noopener" class="contact-link bg-neutral-900 flex justify-center flex-1 md:w-12 py-3 md:py-2">
-						<i class="ph ph-x-logo text-md"/>
-					</a>
-					<button id="contact-4" onclick="handleEmailClick()" class="contact-link bg-neutral-900 flex justify-center flex-1 md:w-12 py-3 md:py-2">
-						<i class="ph ph-envelope-simple text-md transition-all absolute"/>
-						<i class="ph ph-check text-md transition-all absolute scale-0"/>
-					</button>
-				</div>
-			</div>
-			<div class="flex flex-col motion-preset-blur-down-lg motion-delay-300 motion-duration-300">
-				<p class="text-white/80 text-justify">Throughout my past projects I developed a strong skill for problem solving, first-principles thinking and quick iteration.<br/>I love applying those principles to solving problems that make peoples lives meaningfully better.</p>
-			</div>
-
-		</div>
-
-		<div class="flex flex-col gap-4">
-			<div class="flex flex-col gap-2.5">
-				<div class="flex flex-row items-start gap-4 motion-preset-blur-down-md motion-delay-500 motion-duration-300">
-					<div class="flex flex-col items-center self-stretch gap-4">
-						<div class="size-3.5 bg-white rounded-full shrink-0 mt-[5px]"/>
-						<div class="w-0.5 rounded-full h-full bg-white/15"/>
-					</div>
-					<div class="flex flex-col gap-2 mb-4">
-						<p class="font-bold md:inline-block flex flex-col items-start">Fullstack Software Engineer - Tesla<span class="opacity-80 font-normal md:pl-4 inline-block">2022 - Now</span></p>
-						<p class="text-sm opacity-40 text-justify">Founding member of a global internal software team, built from the ground up. Helped shape team and technology decisions throughout.</p>
-						<p class="text-sm opacity-40 text-justify">Contributed to internal software for web analytics, skill tracking and various other projects as a lead developer and core team member, both on design and development.</p>
-						<p class="text-sm opacity-40 text-justify">Drove various projects around LLMs, including data-viz agents and custom AI web builders.</p>
-					</div>
-				</div>
-				<div class="flex flex-row items-start gap-4 motion-preset-blur-down-md motion-delay-500 motion-duration-300">
-					<div class="size-3.5 ring-2 ring-inset ring-white rounded-full shrink-0 mt-[5px]"/>
-					<div class="flex flex-col gap-2">
-						<p class="font-bold md:inline-block flex flex-col items-start">Bachelor of Arts - CODE University<span class="opacity-80 font-normal md:pl-4 inline-block">2020 - 2024</span></p>
-						<p class="text-sm opacity-40 text-justify">Studied Interaction Design in a multidisciplinary environment</p>
+					<div class="flex flex-col">
+						<p class="text-lg md:text-xl leading-relaxed text-white/80 intro-in" style="--d: 150ms">Hey, I'm Joshua. I am a <b class="text-white">Software Engineer</b> currently working at <b class="text-white">Tesla</b>.</p>
+						<p class="mt-1.5 text-lg md:text-xl leading-relaxed text-white/80 intro-in" style="--d: 300ms">This page holds a few things I love.</p>
+						<nav aria-label="Elsewhere" class="mt-7 flex flex-row flex-wrap items-center gap-4 text-xl md:text-2xl text-white/40 intro-in" style="--d: 450ms">
+							<a class="social" href="https://github.com/joshuaKnauber/" target="_blank" rel="noreferrer noopener" aria-label="GitHub"><i class="ph ph-github-logo block"></i></a>
+							<a class="social" href="https://www.linkedin.com/in/joshua-knauber-410b31221/" target="_blank" rel="noreferrer noopener" aria-label="LinkedIn"><i class="ph ph-linkedin-logo block"></i></a>
+							<a class="social" href="https://twitter.com/joshuaKnauber" target="_blank" rel="noreferrer noopener" aria-label="X"><i class="ph ph-x-logo block"></i></a>
+							<button class="social email-launch" type="button" data-copy-email="contact@joshuaknauber.com" aria-label="Copy email address">
+								<i class="ph ph-envelope-simple" data-envelope></i>
+								<i class="ph ph-check" data-check></i>
+								<span class="sr-only" aria-live="polite" data-status></span>
+							</button>
+						</nav>
 					</div>
 				</div>
 			</div>
-		</div>
-
-		<div class="flex flex-col gap-6 motion-preset-blur-down-md motion-delay-700 motion-duration-300">
-			<h5 class="text-sm text-white/50 font-bold md:hidden">Projects</h5>
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-x-12 md:gap-y-8 gap-y-6">
-				<Project title="Flare" icon="ph-meteor" description="Visual CSS editor for in-browser workflows, built for AI coding agents" url="https://tryflare.dev" page="Website" />
-				<Project title="Serpens" icon="ph-cube" description="Node-based scripting addon for Blender, letting artists write code visually" url="https://github.com/joshuaKnauber/scripting_nodes" page="GitHub" />
-				<Project title="Valv" icon="ph-file-sql" description="Database viewer and OSS library built around working with agents" url="https://valv.sh" page="Website" />
-				<Project title="Breadcrumb" icon="ph-bread" description="Simple, open-source LLM tracing application to visualize AI decision-making" url="https://breadcrumb.sh" page="Website" />
+		</At>
+		<!-- projects, further down: you meet them as you scroll -->
+		<At alt={CEILING - 1150} id="projects">
+			<div class="w-full max-w-4xl mx-auto px-6 md:px-32">
+				<p class="text-lg md:text-xl leading-relaxed text-white/50">
+					Lately I've been making{' '}
+					{PROJECTS.map((p, i) => (
+						<><a href={p.url} target="_blank" rel="noreferrer noopener" class="project-link"><span class="project-icon"><ProjectArt name={p.art} /></span>{p.title}</a>{i < PROJECTS.length - 2 ? ', ' : i === PROJECTS.length - 2 ? ' and ' : '.'}</>
+					))}
+				</p>
 			</div>
-		</div>
-
-	</div>
+		</At>
+		<!-- contact, further down again -->
+		<At alt={CEILING - 1850}>
+			<div class="w-full max-w-4xl mx-auto px-6 md:px-32">
+				<p class="text-lg md:text-xl leading-relaxed text-white/50">
+					You can reach me on{' '}
+					<a href="https://twitter.com/joshuaKnauber" target="_blank" rel="noreferrer noopener" class="project-link" aria-label="X"><i class="ph ph-x-logo contact-icon contact-icon-only"></i></a>,{' '}
+					<a href="https://www.linkedin.com/in/joshua-knauber-410b31221/" target="_blank" rel="noreferrer noopener" class="project-link"><i class="ph ph-linkedin-logo contact-icon"></i>LinkedIn</a>{' '}
+					or by{' '}
+					<button type="button" class="project-link contact-email" data-copy-email="contact@joshuaknauber.com" aria-label="Copy email address"><span class="contact-email-icon" data-burst><i class="ph ph-envelope-simple" data-envelope></i><i class="ph ph-check" data-check></i></span>email<span class="sr-only" aria-live="polite" data-status></span></button>.
+				</p>
+			</div>
+		</At>
+	</World>
+	<!-- points down to the projects; fades away once you scroll -->
+	<a href="#projects" data-projects-hint class="projects-hint" aria-label="Scroll to projects">
+		<span class="projects-hint-inner">
+			<span class="projects-hint-row">
+				{PROJECTS.map((p, i) => <span class="projects-hint-tile" style={`--i:${i}`}><ProjectArt name={p.art} /></span>)}
+			</span>
+			<i class="ph ph-caret-down projects-hint-caret"></i>
+		</span>
+	</a>
 </Layout>
+<noscript><style>.intro-in, .projects-hint-inner { animation: none !important; }</style></noscript>
 <script>
-	const button = document.getElementById('contact-4');
+	// Start the entrance once the font has loaded, so the text doesn't swap
+	// typefaces and jump mid-fade (with a fallback if fonts are slow).
+	const ready = () => document.documentElement.setAttribute('data-ready', '');
+	document.fonts.ready.then(ready);
+	setTimeout(ready, 1000);
 
-	function handleEmailClick() {
-		const email = 'contact@joshuaknauber.com';
-		navigator.clipboard.writeText(email).then(() => {
-			button?.setAttribute('data-copied', 'true');
+	// Copying the email launches the envelope like a little rocket: it blasts
+	// off up and to the right, leaving a ring pulse and a puff of stardust,
+	// a check pops in where it was, then the envelope floats back down.
+	const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+
+	document.querySelectorAll<HTMLButtonElement>('[data-copy-email]').forEach((button) => {
+		const envelope = button.querySelector<HTMLElement>('[data-envelope]')!;
+		const check = button.querySelector<HTMLElement>('[data-check]')!;
+		const status = button.querySelector<HTMLElement>('[data-status]')!;
+		let busy = false;
+
+		const burst = () => {
+			const host = button.querySelector<HTMLElement>('[data-burst]') ?? button;
+			// ring pulse
+			const ring = document.createElement('span');
+			ring.className = 'email-ring';
+			host.append(ring);
+			ring.animate([{ transform: 'scale(0.4)', opacity: 0.7 }, { transform: 'scale(2.4)', opacity: 0 }], { duration: 600, easing: OUT }).onfinish = () => ring.remove();
+			// stardust: a few specks and sparkles flung outwards
+			for (let i = 0; i < 10; i++) {
+				const p = document.createElement('span');
+				const sparkle = i % 3 === 0;
+				p.className = sparkle ? 'email-spark' : 'email-dust';
+				if (sparkle) p.textContent = '✦';
+				host.append(p);
+				const a = (i / 10) * Math.PI * 2 + Math.random() * 0.5;
+				const d = 18 + Math.random() * 16;
+				p.animate(
+					[
+						{ transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+						{ transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d}px)) scale(0.3)`, opacity: 0 },
+					],
+					{ duration: 500 + Math.random() * 300, easing: OUT },
+				).onfinish = () => p.remove();
+			}
+		};
+
+		// A copy of the envelope leaves the button and flies across the page on
+		// a curve: a little dip, then it accelerates up and away off-screen,
+		// nose first, shedding a stardust trail.
+		const fly = () => {
+			const r = envelope.getBoundingClientRect();
+			const size = parseFloat(getComputedStyle(envelope).fontSize);
+			const rocket = envelope.cloneNode(true) as HTMLElement;
+			rocket.className = 'ph ph-envelope-simple email-rocket';
+			rocket.style.fontSize = `${size}px`;
+			document.body.append(rocket);
+			envelope.getAnimations().forEach((an) => an.cancel()); // clear the last return
+			envelope.style.opacity = '0';
+
+			const p0 = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+			const p1 = { x: p0.x - 14, y: p0.y + 26 }; // dip before lift-off
+			const p2 = { x: p0.x + innerWidth * 0.12, y: p0.y - innerHeight * 0.15 };
+			const p3 = { x: p0.x + innerWidth * 0.45, y: -80 }; // off the top
+			const at = (t: number) => {
+				const u = 1 - t;
+				const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+				const d = [-3 * u * u, 3 * u * u - 6 * u * t, 6 * u * t - 3 * t * t, 3 * t * t];
+				const pts = [p0, p1, p2, p3];
+				return {
+					x: pts.reduce((s, p, i) => s + p.x * k[i], 0),
+					y: pts.reduce((s, p, i) => s + p.y * k[i], 0),
+					a: Math.atan2(pts.reduce((s, p, i) => s + p.y * d[i], 0), pts.reduce((s, p, i) => s + p.x * d[i], 0)),
+				};
+			};
+
+			const duration = 1300;
+			const start = performance.now();
+			let lastTrail = 0;
+			const frame = (now: number) => {
+				const raw = Math.min(1, (now - start) / duration);
+				const t = raw * raw * (1.6 - 0.6 * raw); // slow start, then accelerating
+				const p = at(Math.max(0.0001, t));
+				const tilt = (p.a * 180) / Math.PI + 90; // nose along the flight path
+				const scale = 1 - 0.3 * raw;
+				rocket.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) rotate(${tilt}deg) scale(${scale})`;
+				if (now - lastTrail > 22 && raw > 0.08) {
+					lastTrail = now;
+					trail(p.x, p.y, p.a);
+				}
+				if (raw < 1) requestAnimationFrame(frame);
+				else rocket.remove();
+			};
+			requestAnimationFrame(frame);
+		};
+
+		// a speck of stardust left behind the rocket, drifting back and fading
+		const trail = (x: number, y: number, a: number) => {
+			const speck = document.createElement('span');
+			speck.className = Math.random() < 0.18 ? 'email-spark email-trail' : 'email-dust email-trail';
+			if (speck.className.startsWith('email-spark')) speck.textContent = '✦';
+			document.body.append(speck);
+			const back = 10 + Math.random() * 14;
+			const side = (Math.random() - 0.5) * 10;
+			const tx = x - Math.cos(a) * back - Math.sin(a) * side;
+			const ty = y - Math.sin(a) * back + Math.cos(a) * side;
+			speck.animate(
+				[
+					{ transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(1)`, opacity: 0.9 },
+					{ transform: `translate(${tx}px, ${ty}px) translate(-50%, -50%) scale(0.2)`, opacity: 0 },
+				],
+				{ duration: 500 + Math.random() * 400, easing: OUT },
+			).onfinish = () => speck.remove();
+		};
+
+		button.addEventListener('click', async () => {
+			if (busy) return;
+			try {
+				await navigator.clipboard.writeText(button.dataset.copyEmail ?? '');
+			} catch {
+				location.href = `mailto:${button.dataset.copyEmail}`;
+				return;
+			}
+			busy = true;
+			status.textContent = 'Email address copied';
+
+			if (reduce) {
+				envelope.style.opacity = '0';
+				check.style.opacity = '1';
+			} else {
+				fly();
+				burst();
+				check.animate([{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 260, delay: 160, easing: OUT, fill: 'forwards' });
+			}
+
 			setTimeout(() => {
-				button?.removeAttribute('data-copied');
-			}, 2000);
-		}).catch(err => {
-			alert('Failed to copy email address');
-			console.error('Error copying email:', err);
+				status.textContent = '';
+				if (reduce) {
+					envelope.style.opacity = '';
+					check.style.opacity = '';
+				} else {
+					check.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.6)', opacity: 0 }], { duration: 180, easing: OUT, fill: 'forwards' });
+					// the envelope drifts back down into place
+					envelope.style.opacity = '';
+					envelope.animate(
+						[
+							{ transform: 'translate(0, -14px) scale(0.9)', opacity: 0 },
+							{ transform: 'translate(0, 0) scale(1)', opacity: 1 },
+						],
+						{ duration: 320, delay: 120, easing: OUT, fill: 'both' },
+					);
+				}
+				setTimeout(() => (busy = false), 450);
+			}, 1600);
 		});
-	}
+	});
 
-	button?.addEventListener('click', handleEmailClick);
+	// the projects hint: glide the cards into view, and fade the hint out on scroll
+	document.querySelectorAll<HTMLAnchorElement>('[data-projects-hint]').forEach((hint) => {
+		hint.addEventListener('click', (e) => {
+			e.preventDefault();
+			document.getElementById('projects')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+		});
+		const fade = () => {
+			const o = Math.max(0, 1 - scrollY / 160);
+			hint.style.opacity = String(o);
+			hint.style.pointerEvents = o < 0.1 ? 'none' : '';
+		};
+		addEventListener('scroll', fade, { passive: true });
+		fade();
+	});
 </script>

@@ -1,0 +1,99 @@
+---
+// The world behind the whole page: space at the top, down through the upper
+// sky and the planes, to the meadow at the bottom. It has a fixed height in
+// world units; page content goes inside it, placed at altitudes with <At>.
+// See src/scene/world.ts.
+import { CEILING, DEPTH, MIN_SCALE, TIMES, WORLD_W } from '../scene/shared';
+---
+
+<div
+	data-world-root
+	class="relative w-full"
+	style={`--u: max(calc(100vw / ${WORLD_W}), ${MIN_SCALE}px); height: calc(var(--u) * ${CEILING + DEPTH});`}
+>
+	<canvas data-world aria-hidden="true" class="fixed inset-0 z-0 w-full h-full pointer-events-none"></canvas>
+	<slot />
+</div>
+
+<!-- time of day: drag to blend between times; it snaps to a notch on release -->
+<div data-time class="time-dial" hidden>
+	<i class="ph ph-sun-horizon time-icon" data-time-icon aria-hidden="true"></i>
+	<span class="time-label" data-time-label aria-hidden="true"></span>
+	<div class="time-track">
+		{/* one notch per time, plus sunrise again at the end: the day loops */}
+		{[...TIMES, TIMES[0]].map((_, i) => <span class="time-notch" style={`--i: ${i / TIMES.length}`}></span>)}
+		<input data-time-input type="range" min="0" max={TIMES.length} step="0.01" value="1" aria-label="Time of day" />
+	</div>
+</div>
+
+<script>
+	import { TIMES, setTime, timeFromClock } from '../scene/shared';
+	import { mountWorld } from '../scene/world';
+
+	const N = TIMES.length; // the track runs 0 … N, and N is sunrise again
+	// always open on the visitor's own time of day; the slider is just for play
+	const clock = timeFromClock();
+	setTime(clock);
+
+	const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-world]');
+	const root = document.querySelector<HTMLElement>('[data-world-root]');
+	const world = canvas && root ? mountWorld(canvas, root) : null;
+
+	const dial = document.querySelector<HTMLElement>('[data-time]');
+	const input = document.querySelector<HTMLInputElement>('[data-time-input]');
+	const label = document.querySelector<HTMLElement>('[data-time-label]');
+	const icon = document.querySelector<HTMLElement>('[data-time-icon]');
+	if (dial && input && label && icon) {
+		const ICONS = ['ph-sun-horizon', 'ph-sun-dim', 'ph-sun', 'ph-sun-horizon', 'ph-moon', 'ph-moon-stars'];
+		const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		let anim = 0;
+
+		const show = (v: number) => {
+			setTime(v);
+			world?.render();
+			input.value = String(v);
+			const i = Math.round(v) % N;
+			label.textContent = TIMES[i].label;
+			input.setAttribute('aria-valuetext', TIMES[i].label);
+			icon.className = `ph ${ICONS[i]} time-icon`;
+			input.style.setProperty('--fill', `${(v / N) * 100}%`);
+		};
+		// glide to a notch: the sky shifts over a moment instead of cutting
+		const goTo = (target: number) => {
+			cancelAnimationFrame(anim);
+			let from = +input.value;
+			// stepping back from sunrise wraps round to the sunrise at the far end
+			if (target < 0) {
+				from += N;
+				target += N;
+			}
+			target = Math.min(N, Math.max(0, target));
+			// arriving at the far end's sunrise, hop the thumb back to the start;
+			// both ends look the same, so the scene doesn't change
+			const land = () => show(target === N ? 0 : target);
+			if (reduce || from === target) return land();
+			const dur = 250 + Math.abs(target - from) * 350;
+			const start = performance.now();
+			const step = (now: number) => {
+				const u = Math.min(1, (now - start) / dur);
+				show(from + (target - from) * (1 - Math.pow(1 - u, 3)));
+				if (u < 1) anim = requestAnimationFrame(step);
+				else land();
+			};
+			anim = requestAnimationFrame(step);
+		};
+
+		input.addEventListener('pointerdown', () => cancelAnimationFrame(anim));
+		input.addEventListener('input', () => show(+input.value));
+		input.addEventListener('change', () => goTo(Math.round(+input.value)));
+		input.addEventListener('keydown', (e) => {
+			const now = Math.round(+input.value);
+			const next = { ArrowLeft: now - 1, ArrowDown: now - 1, ArrowRight: now + 1, ArrowUp: now + 1, Home: 0, End: N - 1 }[e.key];
+			if (next === undefined) return;
+			e.preventDefault();
+			goTo(next);
+		});
+		show(clock);
+		dial.hidden = false;
+	}
+</script>

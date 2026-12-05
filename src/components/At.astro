@@ -1,0 +1,18 @@
+---
+// Places content in the world at an altitude (world units; 0 is the meadow,
+// CEILING the top of the page). Must be used inside <World>.
+import { CEILING } from '../scene/shared';
+
+interface Props {
+	/** altitude of the content's top edge */
+	alt: number;
+	class?: string;
+	id?: string;
+	[attr: `data-${string}`]: string;
+}
+const { alt, class: className = '', id, ...rest } = Astro.props;
+---
+
+<div id={id} {...rest} class={`absolute inset-x-0 z-10 ${className}`} style={`top: calc(var(--u) * ${CEILING - alt});`}>
+	<slot />
+</div>

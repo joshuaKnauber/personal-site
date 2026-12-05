@@ -1,0 +1,62 @@
+---
+// A small flat illustration for each project, in the scene's two colours:
+// cream (currentColor) on ink. Classes prefixed `art-` animate on card hover.
+interface Props {
+	name: 'chopstick' | 'valv' | 'breadcrumb' | 'scripting-nodes';
+}
+const { name } = Astro.props;
+const INK = '#0f0f0f';
+---
+
+{name === 'chopstick' && (
+	<svg viewBox="40 0 160 140" aria-hidden="true">
+		<!-- the top of a screen, its notch opened up into a little widget -->
+		<rect x="58" y="34" width="124" height="130" rx="10" fill="currentColor" />
+		<path d="M82 34 H158 V50 A12 12 0 0 1 146 62 H94 A12 12 0 0 1 82 50 Z" fill={INK} />
+		<g class="art-bars" fill="currentColor">
+			<rect x="106" y="42" width="5" height="12" rx="1.5" />
+			<rect x="114" y="38" width="5" height="16" rx="1.5" />
+			<rect x="122" y="45" width="5" height="9" rx="1.5" />
+			<rect x="130" y="40" width="5" height="14" rx="1.5" />
+		</g>
+	</svg>
+)}
+
+{name === 'valv' && (
+	<svg viewBox="40 0 160 140" aria-hidden="true">
+		<!-- a database with a valve on top -->
+		<path d="M88 52 V98 A32 9 0 0 0 152 98 V52" fill="currentColor" />
+		<path d="M88 75 A32 9 0 0 0 152 75" fill="none" stroke={INK} stroke-width="2" />
+		<ellipse cx="120" cy="52" rx="32" ry="9" fill="currentColor" stroke={INK} stroke-width="2" />
+		<rect x="118" y="34" width="4" height="14" fill="currentColor" />
+		<g class="art-wheel">
+			<circle cx="120" cy="30" r="10" fill="none" stroke="currentColor" stroke-width="3" />
+			<path d="M120 20 V40 M110 30 H130" stroke="currentColor" stroke-width="2" />
+		</g>
+	</svg>
+)}
+
+{name === 'breadcrumb' && (
+	<svg viewBox="40 0 160 140" aria-hidden="true">
+		<!-- a trail of crumbs leading to the answer; drawn heavy so it still reads at text size -->
+		<path class="art-march" d="M78 100 C 100 100, 104 76, 120 74 S 140 50, 157 47" fill="none" stroke="currentColor" stroke-opacity="0.5" stroke-width="4" stroke-dasharray="4 4" />
+		<g fill="currentColor">
+			<circle cx="78" cy="100" r="8" />
+			<circle cx="100" cy="92" r="6.5" />
+			<circle cx="120" cy="74" r="6.5" />
+			<circle cx="140" cy="57" r="6.5" />
+			<circle cx="157" cy="47" r="11" />
+		</g>
+	</svg>
+)}
+
+{name === 'scripting-nodes' && (
+	<svg viewBox="40 0 160 140" aria-hidden="true">
+		<!-- one node wired into another -->
+		<path class="art-flow" d="M104 56 C 128 56, 112 84, 136 84" fill="none" stroke="currentColor" stroke-width="2" />
+		<rect x="72" y="40" width="32" height="28" rx="5" fill="currentColor" />
+		<rect x="136" y="72" width="32" height="28" rx="5" fill="currentColor" />
+		<circle cx="104" cy="56" r="4" fill="currentColor" stroke={INK} stroke-width="2" />
+		<circle cx="136" cy="84" r="4" fill="currentColor" stroke={INK} stroke-width="2" />
+	</svg>
+)}
